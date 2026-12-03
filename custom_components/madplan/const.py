@@ -38,6 +38,7 @@ STANDARD_REGLER = {
     "faste_dage": [],  # [{"dag": 5, "ret": "pizza"}], dag som indeks i DAGE
     "fri_dage": [],  # dage uden madlavning (fx spiser ude onsdag), indeks i DAGE
     "krav": "",
+    "beholdning": [],  # det, I har i forvejen (fx "10 kg hakket oksekød") - planen bruger det gerne
     "niveau": "hverdag",  # hverdag / hygge / gourmet
     "min_varer_ekstra": 3,  # mindst så mange varer, før en ekstra butik bruges (1 = slået fra)
     # Hvor tit familiens egne opskrifter ("Mine retter", eget lager) kommer med.

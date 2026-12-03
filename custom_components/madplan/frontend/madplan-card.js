@@ -1929,6 +1929,7 @@ class MadplanPanel extends MadplanCard {
       ${liste("allergier", "mdi:alert-octagon-outline", "Allergier", "Må aldrig indgå. Madplan fanger de fleste varer, men tjek altid varedeklarationen ved alvorlig allergi.", "Fx gluten, laktose, nødder", "roed")}
       ${liste("undgaa", "mdi:thumb-down-outline", "Undgå", "Det vil I ikke have", "Fx svampe eller lever")}
       ${liste("koekkener", "mdi:earth", "Yndlingskøkkener", "Ugen varieres mellem dem", "Fx italiensk, asiatisk")}
+      ${liste("beholdning", "mdi:fridge-outline", "Det har vi", "Fryser og skab – planen bruger det gerne, og det kommer ikke på listen", "Fx 10 kg hakket oksekød")}
       <section class="rkort">
         <div class="rtitel"><span class="rikon"><ha-icon icon="mdi:calendar-star"></ha-icon></span><span><b>Faste dage</b><small>Fx fredag er pizzadag</small></span></div>
         ${faste

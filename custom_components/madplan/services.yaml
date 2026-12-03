@@ -120,6 +120,11 @@ gem_regler:
       selector:
         text:
           multiple: true
+    beholdning:
+      example: ["10 kg hakket oksekød"]
+      selector:
+        text:
+          multiple: true
     favoritter:
       example: ["lasagne"]
       selector:

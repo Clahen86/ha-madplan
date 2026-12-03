@@ -205,6 +205,10 @@
           "name": "Allergier",
           "description": "Må aldrig indgå."
         },
+        "beholdning": {
+          "name": "Det har vi",
+          "description": "Varer i fryser og skab, fx \"10 kg hakket oksekød\". Planen bruger dem gerne, og de kommer ikke på indkøbslisten."
+        },
         "undgaa": {
           "name": "Undgå",
           "description": "Ting familien ikke vil have."

@@ -205,6 +205,10 @@
           "name": "Allergies",
           "description": "Must never be used."
         },
+        "beholdning": {
+          "name": "What we have",
+          "description": "Items in the freezer and cupboard, e.g. \"10 kg minced beef\". The plan likes to use them, and they don't go on the shopping list."
+        },
         "undgaa": {
           "name": "Avoid",
           "description": "Things the family doesn't want."

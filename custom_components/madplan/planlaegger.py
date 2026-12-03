@@ -800,7 +800,7 @@ class Madplan:
             linjer.append(f"{vis} {ing.get('navn', '')}".strip() if vis else f"{ing.get('navn', '')} (efter smag)")
             # Det, familien har, afgøres af deres egen liste - ikke af AI'ens 'har', som kan tage fejl.
             navn_ing = str(ing.get("navn", ""))
-            ing["har"] = any(soeg.samme_vare(navn_ing, h) for h in har)
+            ing["har"] = any(soeg.samme_vare(navn_ing, h) for h in har) or str(ing.get("vare") or "").startswith("H:")
             if ing["har"] or _basis(ing) or not (info := self._slaa_op(ing.get("vare"), dato)):
                 continue
             navn, strr, enhedspris, _, tilbud = info
@@ -1980,6 +1980,17 @@ class Madplan:
             return f"R:{vid}"
         return "S:" + v[2:].strip().lower()
 
+    def _fra_beholdning(self, navn: str) -> str | None:
+        """Beholdningens vare, der passer til AI'ens 'H:navn' ("10 kg hakket oksekød" for "hakket oksekød"), i små bogstaver."""
+        n = re.sub(r"\s+", " ", str(navn or "")).strip().lower()
+        if not n:
+            return None
+        for linje in self.regler.get("beholdning") or []:
+            vare = beholdning_vare(linje)
+            if vare and (vare == n or soeg.ligner(n, vare) or n in vare or vare in n):
+                return vare
+        return None
+
     def _find_varer(self, retter: list[dict], dato: datetime.date) -> None:
         """Slår AI'ens søgeord op for hele ugen på én gang, så samme vare bliver samme produkt,
         og pakningen vælges efter den samlede mængde."""
@@ -1994,6 +2005,10 @@ class Madplan:
                 t = self.tilbud.get(v[2:]) if v.startswith("T:") else None
                 if v.startswith("T:") and not (t and soeg.ligner(str(ing.get("navn", "")), t["navn"])):
                     ing["vare"] = f"S:{ing.get('navn', '')}"
+                elif v[:2].upper() == "H:":
+                    # Kun det, der står i beholdningen - ellers købes det som en almindelig vare.
+                    egen = self._fra_beholdning(v[2:])
+                    ing["vare"] = f"H:{egen}" if egen else f"S:{v[2:].strip() or ing.get('navn', '')}"
         mgd: dict[str, dict[str, float]] = {}
         for ret in retter:
             for ing in ret.get("ingredienser", []):
@@ -2295,6 +2310,12 @@ class Madplan:
                 ([f"ca. {r['kcal']} kcal"] if r.get("kcal") else []) + ([f"mindst {r['protein']} g protein"] if r.get("protein") else [])
             )
             dele.append(f"MAKROER: hver portion skal give {maal} (en voksen portion inkl. tilbehør).")
+        if r.get("beholdning"):
+            dele.append(
+                "DET HAR I ALLEREDE (fryser og skab, er betalt): " + "; ".join(r["beholdning"]) + ". Brug det gerne i "
+                "ugens retter i stedet for at købe det (en stor mængde gerne i 2-3 retter), og skriv varen som 'H:' + "
+                "navnet præcis som her uden mængde (fx 'H:hakket oksekød')."
+            )
         if r["krav"].strip():
             dele.append(f"Andre krav fra familien: {r['krav'].strip()}")
         return "\n".join(dele) + "\n"
@@ -2519,6 +2540,9 @@ class Madplan:
                 return v["navn"], v["str"], float(pris), v.get("billede"), False
         elif kilde == "N" and (v := self.salling.get(vid)) and (pris := self._salling_priser.get(vid)):
             return v["navn"], v["str"], float(pris), v.get("billede"), False
+        elif kilde == "H" and vid.strip():
+            # Fra jeres egen beholdning (fryser/skab): allerede betalt, kommer ikke på indkøbslisten.
+            return vid.strip().capitalize(), "", 0.0, None, False
         elif kilde == "S" and vid.strip():
             # Søgeord uden fund i kataloget: kommer på listen uden pris i stedet for et gæt.
             return vid.strip().capitalize(), "", 0.0, None, False
@@ -2584,6 +2608,12 @@ class Madplan:
                 f["anslaaet"] = self._ca(ing["vare"])
                 f["basis"] = f["basis"] and _basis(ing)
                 f["madspild_udsolgt"] = f.get("madspild_udsolgt") or bool(ing.get("madspild_udsolgt"))
+                if ing["vare"].startswith("H:"):
+                    f["beholdning"] = True
+                    f["basis"] = False
+                    if mgd and enhed:
+                        f.setdefault("brugt", {})[enhed] = f.get("brugt", {}).get(enhed, 0.0) + mgd
+                    continue
                 f["reserve"] = f.get("reserve") or ing.get("reserve")
                 if not _basis(ing) and (pakke > 0 or ing.get("pakke_ukendt")):
                     andel = 1.0 if ing.get("pakke_ukendt") else mgd / pakke
@@ -2620,7 +2650,10 @@ class Madplan:
                     "ukendt": f.get("ukendt", False),
                     "basis": f["basis"],
                     "for_mange": f.get("for_mange", False),
-                    "hjemme": gamle.get(key, f["basis"] and not self._mangler(f["navn"])),
+                    "hjemme": True if f.get("beholdning") else gamle.get(key, f["basis"] and not self._mangler(f["navn"])),
+                    # Fra jeres beholdning: hvor meget ugens plan bruger af det (fx {"g": 1200}).
+                    "beholdning": {k: round(v) for k, v in f["brugt"].items()} if f.get("beholdning") and f.get("brugt")
+                    else ({} if f.get("beholdning") else None),
                     # Sat som "har hjemme" af planen selv (ikke af jer) - vises øverst, så man kan rette det.
                     "auto_hjemme": gamle_auto[key] if key in gamle else (f["basis"] and not self._mangler(f["navn"])),
                     # Et krydderi eller lign., der kun bruges i én ret, har man ikke altid: "Tjek".
@@ -2792,6 +2825,11 @@ def _egne_videre(ekstra: list[dict]) -> list[dict]:
 
 def vare_tekst(v: dict) -> str:
     """Kort varenavn til lister, fx '🏷️ 2 × Kyllingebryst (900 g)'."""
+    if v.get("beholdning") is not None:
+        # Fra jeres egen beholdning: hvor meget ugens plan bruger af det.
+        brugt = " + ".join(f"{(round(m / 1000, 1) if e == 'g' and m >= 1000 else m):g} {'kg' if e == 'g' and m >= 1000 else e}"
+                           for e, m in (v.get("beholdning") or {}).items())
+        return f"{v['navn']} (har I – {brugt} i planen)" if brugt else f"{v['navn']} (har I)"
     mark = "🏷️ " if v["tilbud"] else ""
     # REMA's "underline" er fx "1 KG. / DANMARK KL. 1" -> behold kun størrelsen.
     strr = v["str"].split(" / ")[0].replace("pcs", "stk").replace("GR.", "g").replace("KG.", "kg")
@@ -2900,6 +2938,14 @@ def _rettype(ret: dict) -> str | None:
     return None
 
 
+def beholdning_vare(linje: Any) -> str:
+    """"10 kg hakket oksekød" / "hakket oksekød, 10 kg" -> "hakket oksekød"."""
+    t = re.sub(r"\s+", " ", str(linje or "")).strip().lower()
+    t = re.sub(r"^(?:ca\.?\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|l|dl|ml|stk\.?|pakker?|poser?|bakker?|dåser?)?\s+", "", t)
+    t = re.sub(r"[,(]?\s*(?:ca\.?\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|l|dl|ml|stk\.?|pakker?|poser?|bakker?|dåser?)?\)?$", "", t)
+    return t.strip(" ,")
+
+
 def _soege_noegle(vare: Any) -> str:
     """'S:Hakkede Tomater ' -> 'S:hakkede tomater', så samme søgeord kun slås op én gang."""
     v = str(vare or "").strip()
@@ -3001,7 +3047,7 @@ def rens_ret(ret: dict, slaa_op: Any = None) -> None:
     for ing in ret.get("ingredienser") or []:
         if not isinstance(ing, dict):
             continue
-        navn = re.sub(r"^[STRN]:", "", str(ing.get("navn") or "")).strip()
+        navn = re.sub(r"^[STRNH]:", "", str(ing.get("navn") or "")).strip()
         navn = _STR_BAGTIL.sub("", navn).strip(" ,")
         v = str(ing.get("vare") or "")
         if navn and slaa_op:

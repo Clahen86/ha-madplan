@@ -44,6 +44,7 @@ REGLER_SKEMA = vol.Schema(
         vol.Optional("madspild"): cv.boolean,
         vol.Optional("allergier"): _LISTE,
         vol.Optional("undgaa"): _LISTE,
+        vol.Optional("beholdning"): _LISTE,
         vol.Optional("favoritter"): _LISTE,
         vol.Optional("vegetar"): vol.All(vol.Coerce(int), vol.Range(min=0, max=7)),
         vol.Optional("fisk"): vol.All(vol.Coerce(int), vol.Range(min=0, max=7)),

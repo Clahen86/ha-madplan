@@ -2,6 +2,10 @@
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.25.0 – 2026-12-03
+
+- New under Rules: "What we have" – things in the freezer and cupboard, e.g. "10 kg minced beef". The plan likes to use them (a big amount in 2–3 meals), and they don't go on the shopping list or count in the budget. The list shows how much the week's plan uses.
+
 ## 1.24.4 – 2026-11-24
 
 - An offer for several things shows which one to take as its own badge on the shopping list: "Take: tomatoes"
