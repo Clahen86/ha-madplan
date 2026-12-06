@@ -2,6 +2,8 @@
 
 # Madplan til Home Assistant
 
+<a href="https://ko-fi.com/clahen86"><img src="https://storage.ko-fi.com/cdn/kofi3.png?v=6" height="44" alt="Buy me a coffee at ko-fi.com"></a>
+
 [![Validate](https://github.com/Clahen86/ha-madplan/actions/workflows/validate.yml/badge.svg)](https://github.com/Clahen86/ha-madplan/actions/workflows/validate.yml)
 
 Ugens aftensmad ud fra ugens tilbud – med opskrifter, indkøbsliste og priser. Madplan bruger den AI, du allerede har i Home Assistant, og virker med 14 danske kæder.
@@ -212,6 +214,3 @@ Når en dag får en kok, og igen kl. 7 på selve dagen, fyrer Madplan `madplan_c
 
 MIT – se [LICENSE](LICENSE).
 
----
-
-☕ If it makes your home better, you can [buy me a coffee on Ko-fi](https://ko-fi.com/clahen86). Thank you!
