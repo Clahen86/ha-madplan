@@ -211,3 +211,7 @@ Når en dag får en kok, og igen kl. 7 på selve dagen, fyrer Madplan `madplan_c
 ## Licens
 
 MIT – se [LICENSE](LICENSE).
+
+---
+
+☕ If it makes your home better, you can [buy me a coffee on Ko-fi](https://ko-fi.com/clahen86). Thank you!
