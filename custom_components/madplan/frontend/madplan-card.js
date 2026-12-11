@@ -175,6 +175,10 @@ class MadplanCard extends HTMLElement {
     }
   }
 
+  _besked(tekst) {
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: tekst }, bubbles: true, composed: true }));
+  }
+
   _kald(domain, service, data = {}) {
     return this._hass.callService(domain, service, data);
   }
@@ -428,10 +432,11 @@ class MadplanCard extends HTMLElement {
         this._kald("madplan", "fjern_ret", { entity_id: plan, dag });
         break;
       case "send":
-        this._kald("madplan", "overfoer", { entity_id: plan, til: "liste" });
-        break;
       case "sendrema":
-        this._kald("madplan", "overfoer", { entity_id: plan, til: "rema" });
+        // Said either way: before, a refused call only showed in the browser's console - it looked as if nothing happened
+        this._kald("madplan", "overfoer", { entity_id: plan, til: h === "send" ? "liste" : "rema" })
+          .then(() => this._besked(h === "send" ? "Indkøbslisten er sendt" : "Sendt til REMA-appen"))
+          .catch((e) => this._besked(`Kunne ikke sende: ${e?.message || e}`));
         break;
       case "plus":
       case "minus":
@@ -2168,7 +2173,8 @@ class MadplanPanel extends MadplanCard {
       </section>`;
   }
 
-  _fane(side, tekst, ikon, antal = 0) {
+  // (not "_fane": that name is the recipe tab chosen, a text - set on a tap, it hid this one and the panel stopped drawing)
+  _navFane(side, tekst, ikon, antal = 0) {
     return `<button class="${this._side === side ? "aktiv" : ""}" data-h="side" data-side="${side}">
       <ha-icon icon="${ikon}"></ha-icon><span>${tekst}</span>${antal ? `<span class="badge">${antal}</span>` : ""}</button>`;
   }
@@ -2262,12 +2268,12 @@ class MadplanPanel extends MadplanCard {
           ${s ? this._butikChips(planer) : ""}
           ${
             s
-              ? `<nav class="topfaner">${this._fane("uge", "Uge", "mdi:calendar-week")}${this._fane("ret", "Opskrift", "mdi:chef-hat")}${this._fane(
+              ? `<nav class="topfaner">${this._navFane("uge", "Uge", "mdi:calendar-week")}${this._navFane("ret", "Opskrift", "mdi:chef-hat")}${this._navFane(
                   "indkob",
                   "Indkøb",
                   "mdi:cart-outline",
                   mangler,
-                )}${this._styr ? this._fane("enret", "Én ret", "mdi:fridge-outline") : ""}${this._app ? "" : `${this._fane("enret", "Én ret", "mdi:fridge-outline")}${this._fane("mine", "Mine retter", "mdi:heart-outline")}${this._fane(
+                )}${this._styr ? this._navFane("enret", "Én ret", "mdi:fridge-outline") : ""}${this._app ? "" : `${this._navFane("enret", "Én ret", "mdi:fridge-outline")}${this._navFane("mine", "Mine retter", "mdi:heart-outline")}${this._navFane(
                   "regler",
                   "Regler",
                   "mdi:tune-variant",

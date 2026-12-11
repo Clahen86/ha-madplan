@@ -6,6 +6,11 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.25.1 – 2026-12-11
+
+- Fix: after switching a recipe's tab (Ingredients / How to), the panel stopped redrawing, so "Send indkøbsliste" and other buttons seemed to do nothing
+- "Send indkøbsliste" now always says how it went – sent, nothing to send, or no shopping list chosen
+
 ## 1.25.0 – 2026-12-03
 
 - New under Rules: "What we have" – things in the freezer and cupboard, e.g. "10 kg minced beef". The plan likes to use them (a big amount in 2–3 meals), and they don't go on the shopping list or count in the budget. The list shows how much the week's plan uses.

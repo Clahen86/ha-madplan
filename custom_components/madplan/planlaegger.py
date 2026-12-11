@@ -1461,11 +1461,20 @@ class Madplan:
         mangler = [v for v in self.plan.get("varer", []) if not v.get("hjemme") and not v.get("kurv")]
         mangler += [e for e in self.plan.get("ekstra", []) if not e.get("hjemme") and not e.get("kurv")]
         opts = self.entry.options
+        # Said back to whoever sent it (the panel shows it): before, nothing to send or nowhere to send it to looked
+        # like nothing happened
+        if not mangler:
+            raise HomeAssistantError("Der er ingen varer at sende – alt er i kurven eller derhjemme")
         if til == "rema":
             if not (opts.get(CONF_REMA_EMAIL) and opts.get(CONF_REMA_KODE)):
                 raise HomeAssistantError("REMA-appen er ikke sat op under Konfigurer")
-            self._status(await self._send_til_rema(mangler))
+            svar = await self._send_til_rema(mangler)
+            self._status(svar)
+            if svar.startswith("⚠️"):
+                raise HomeAssistantError(svar.removeprefix("⚠️ "))
             return
+        if not opts.get(CONF_INDKOBSLISTE) and not self._notify_tjenester():
+            raise HomeAssistantError("Vælg en indkøbsliste under Konfigurer")
         try:
             if liste := opts.get(CONF_INDKOBSLISTE):
                 for v in mangler:
@@ -1478,6 +1487,7 @@ class Madplan:
         except HomeAssistantError as e:
             _LOGGER.error("Overførsel fejlede: %s", e)
             self._status(f"Fejl ved overførsel: {str(e)[:120]}")
+            raise
 
     async def _send_til_rema(self, varer: list[dict], retter: list[dict] | None = None) -> str:
         """Til REMA 1000-appen: REMA-varer med varenummer (præcis vare), resten som tekst."""
