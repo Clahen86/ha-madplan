@@ -4,7 +4,7 @@ const DAGE = ["Søndag", "Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "L�
 const KORT = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
 // Appen fra et link (uden login): kun at se planen og krydse varer af. Serveren tillader heller ikke andet.
-const APP_TILLADT = new Set(["butik", "dag", "aabn", "side", "forrige", "naeste", "fane", "hjemme", "koebt", "vare", "husknap", "udfskift"]);
+const APP_TILLADT = new Set(["butik", "dag", "aabn", "side", "forrige", "naeste", "fane", "hjemme", "koebt", "vare", "husknap", "udfskift", "print"]);
 const APP_SIDER = ["uge", "ret", "indkob"];
 // Et voksen-link må også styre ugens plan og bruge "Én ret" (serveren tjekker hvert kald).
 const STYR_TILLADT = new Set(["ny", "rester", "flytvis", "flyt", "handler", "fridag", "plus", "minus", "byt", "udfoerlig", "fjern", "send", "sendrema",
@@ -427,6 +427,9 @@ class MadplanCard extends HTMLElement {
       }
       case "udfoerlig":
         this._kald("madplan", "udfoerlig_opskrift", { entity_id: plan, dag });
+        break;
+      case "print":
+        this._print(this._hass.states[(a.dag_entiteter || [])[dag - 1]]);
         break;
       case "fjern":
         this._kald("madplan", "fjern_ret", { entity_id: plan, dag });
@@ -863,6 +866,43 @@ class MadplanCard extends HTMLElement {
     return Math.round(Number(this._hass.states[a.personer_entitet]?.state || a.personer || 0));
   }
 
+  /** Print the recipe on a clean page: name, ingredients and steps - no menus or buttons (#187). */
+  _print(d) {
+    if (!d) return;
+    const a = d.attributes, u = a.udfoerlig;
+    const trin = (u?.trin || []).length ? u.trin : a.trin || [];
+    const tips = u?.tips || [];
+    const fakta = [a.tid ? `${a.tid} min` : "", `${a.personer ?? this._personer()} personer`, a.kcal ? `ca. ${a.kcal} kcal pr. portion` : ""].filter(Boolean).join(" · ");
+    const html = `<!doctype html><html lang="da"><head><meta charset="utf-8"><title>${esc(d.state)}</title><style>
+      body { font: 12pt/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; margin: 18mm; }
+      h1 { font-size: 20pt; margin: 0 0 4pt; } .kort { margin: 0 0 4pt; color: #333; } .fakta { color: #555; margin: 0 0 14pt; }
+      h2 { font-size: 13pt; margin: 16pt 0 6pt; border-bottom: 1px solid #ccc; padding-bottom: 3pt; }
+      ul, ol { margin: 0; padding-left: 18pt; } li { margin: 0 0 4pt; } ol li { margin-bottom: 7pt; }
+      .noter { white-space: pre-wrap; } @page { margin: 0; }
+    </style></head><body>
+      <h1>${esc(d.state)}</h1>${a.kort ? `<p class="kort">${esc(a.kort)}</p>` : ""}<p class="fakta">${esc(fakta)}</p>
+      <h2>Ingredienser</h2><ul>${(a.ingredienser || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      <h2>Sådan gør du</h2><ol>${trin.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+      ${tips.length ? `<h2>Tips</h2><ul>${tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${a.noter ? `<h2>Jeres noter</h2><p class="noter">${esc(a.noter)}</p>` : ""}
+    </body></html>`;
+    // A hidden frame outside the card: the browser prints only that page, not Home Assistant around it.
+    const f = document.createElement("iframe");
+    f.setAttribute("aria-hidden", "true");
+    f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    document.body.appendChild(f);
+    f.onload = () => {
+      try {
+        f.contentWindow.focus();
+        f.contentWindow.print();
+      } catch (e) {
+        this._besked("Kunne ikke åbne udskrift her – prøv i en browser");
+      }
+      setTimeout(() => f.remove(), 60000);
+    };
+    f.srcdoc = html;
+  }
+
   _knap(h, tekst, ikon, klasse = "", dag = 0) {
     const b = this._bekraeft === `${h}-${dag}`;
     return `<button class="knap ${klasse} ${b ? "bekraeft" : ""}" data-h="${h}" data-dag="${dag}">
@@ -1029,6 +1069,7 @@ class MadplanCard extends HTMLElement {
           ${this._knap("byt", "Byt ret", "mdi:swap-horizontal", "", dag)}
           ${this._flytKnap(a, dag)}
           ${this._knap("fjern", "Spiser ude", "mdi:close", "graa", dag)}
+          ${this._knap("print", "Print", "mdi:printer-outline", "graa", dag)}
         </div>${this._flytValg(a, dag)}
       </div>
     </div>`;
@@ -1728,6 +1769,7 @@ class MadplanPanel extends MadplanCard {
         ${this._resterKnap(a, i, dage)}
         ${a.min_ret || a.rester_fra ? "" : this._knap("gemmin", "Gem som min ret", "mdi:heart-plus-outline", "graa", i + 1)}
         ${this._hass.states[this._valgt]?.attributes.har_mail ? this._knap("dagmail", "Send på mail", "mdi:email-outline", "graa", i + 1) : ""}
+        ${this._knap("print", "Print", "mdi:printer-outline", "graa", i + 1)}
       </div>${this._flytValg(a, i + 1)}
     </article>`;
   }
