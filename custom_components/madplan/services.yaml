@@ -93,8 +93,20 @@ ekstra_antal:
         number:
           min: 1
           max: 50
+lav_kostplan:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: madplan
+          domain: sensor
+
 gem_regler:
   fields:
+    kostplan:
+      example: '[{"navn": "Anna", "kcal": 1900, "protein": 100}]'
+      selector:
+        object:
     entity_id:
       selector:
         entity:

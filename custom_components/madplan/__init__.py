@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import voluptuous as vol
@@ -47,9 +48,29 @@ BEHOV_SKEMA = SKEMA.extend({vol.Required("tekst"): _TEKST})
 # Flere behov på én gang løses i ét AI-kald.
 NYE_BEHOV_SKEMA = SKEMA.extend({vol.Required("tekst"): vol.All(cv.ensure_list, [_TEKST], vol.Length(min=1, max=12))})
 _LISTE = vol.All(cv.ensure_list, [vol.All(cv.string, vol.Length(min=1, max=60))], vol.Length(max=30))
+
+def _kostplan_heltal(minimum: int, maximum: int) -> Callable[[int], int]:
+    def valider(v: int) -> int:
+        if type(v) is not int or not minimum <= v <= maximum:
+            raise vol.Invalid(f"Skal være et heltal mellem {minimum} og {maximum}")
+        return v
+
+    return valider
+
+
+KOSTPLAN_SKEMA = vol.All(
+    [{
+        vol.Required("navn"): vol.All(str, str.strip, vol.Length(min=1, max=30)),
+        vol.Required("kcal"): _kostplan_heltal(1000, 4000),
+        vol.Optional("protein"): _kostplan_heltal(0, 300),
+    }],
+    vol.Length(max=4),
+)
+
 REGLER_SKEMA = vol.Schema(
     {
         vol.Optional("entity_id"): cv.entity_id,
+        vol.Optional("kostplan"): KOSTPLAN_SKEMA,
         vol.Optional("budget"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=10000))),
         vol.Optional("oeko"): cv.boolean,
         vol.Optional("madspild"): cv.boolean,
@@ -333,9 +354,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def gem_regler(call: ServiceCall) -> None:
         madplaner = _alle(call)
+        foer = madplaner[0].regler.get("kostplan", [])
         await madplaner[0].async_gem_regler({k: v for k, v in call.data.items() if k != "entity_id"})
         for m in madplaner:
             m.opdater()
+            if "kostplan" in call.data and m.regler.get("kostplan", []) != foer and m.plan.get("retter"):
+                m.entry.async_create_background_task(hass, m.async_kostplan(), "madplan_kostplan")
+
+    async def lav_kostplan(call: ServiceCall) -> None:
+        await _madplaner(call)[0].async_kostplan(igen=True)
 
     async def gem_min_ret(call: ServiceCall) -> ServiceResponse:
         madplaner = _alle(call)
@@ -445,6 +472,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         DOMAIN, "overfoer", overfoer, schema=SKEMA.extend({vol.Optional("til", default="liste"): vol.In(["liste", "rema"])})
     )
     hass.services.async_register(DOMAIN, "tilfoej_behov", tilfoej_behov, schema=NYE_BEHOV_SKEMA)
+    hass.services.async_register(DOMAIN, "lav_kostplan", lav_kostplan, schema=SKEMA)
     hass.services.async_register(DOMAIN, "gem_regler", gem_regler, schema=REGLER_SKEMA)
     hass.services.async_register(DOMAIN, "marker", marker, schema=MARKER_SKEMA)
     hass.services.async_register(DOMAIN, "en_ret", en_ret, schema=EN_RET_SKEMA)

@@ -185,13 +185,21 @@
         }
       }
     },
+    "lav_kostplan": {
+      "name": "Regenerate diet plan",
+      "description": "Generate breakfast, lunch and snacks again for the selected week."
+    },
     "gem_regler": {
       "name": "Save the family's rules",
-      "description": "Rules for the meal plan, shared by all stores. Used from the next plan.",
+      "description": "Rules for the meal plan, shared by all stores. Changing diet plan targets updates the saved week.",
       "fields": {
         "entity_id": {
           "name": "Meal plan",
           "description": "The meal plan whose profile this applies to. Left out: the main profile."
+        },
+        "kostplan": {
+          "name": "Diet plan",
+          "description": "Up to four people with a name, daily kcal target and optional protein target in grams."
         },
         "budget": {
           "name": "Budget",

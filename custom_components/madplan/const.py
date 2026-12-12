@@ -45,6 +45,7 @@ STANDARD_REGLER = {
     "mine_hyppighed": "nogle",  # aldrig / nogle (1 om ugen) / ofte (2-3 om ugen)
     # Mål pr. portion (valgfrit). AI'en skønner kcal og protein for hver ret - det er cirkatal.
     "kcal": None,
+    "kostplan": [],
     "protein": None,  # mindst så mange gram
 }
 

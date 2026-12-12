@@ -185,13 +185,21 @@
         }
       }
     },
+    "lav_kostplan": {
+      "name": "Lav kostplan igen",
+      "description": "Lav morgenmad, frokost og snacks igen for den valgte uge."
+    },
     "gem_regler": {
       "name": "Gem familiens regler",
-      "description": "Regler for madplanen, fælles for alle butikker. Bruges fra næste plan.",
+      "description": "Regler for madplanen, fælles for alle butikker. Ændrede dagsmål opdaterer den eksisterende kostplan.",
       "fields": {
         "entity_id": {
           "name": "Madplan",
           "description": "Den madplan, hvis profil handlingen gælder. Udelades: hovedprofilen."
+        },
+        "kostplan": {
+          "name": "Kostplan",
+          "description": "Op til fire personer med navn, dagsmål i kcal og valgfrit proteinmål i gram."
         },
         "budget": {
           "name": "Budget",

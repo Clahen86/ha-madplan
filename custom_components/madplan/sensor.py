@@ -33,7 +33,7 @@ def _kort_dato(iso: str | None) -> str:
 def _tal(v: Any) -> int | None:
     try:
         return round(float(v)) if v is not None else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -60,6 +60,7 @@ class MadplanSensor(MadplanEntity, SensorEntity):
         retter = p.get("retter") or []
         n = p.get("personer") or self.madplan.personer
         total = self.native_value
+        aftensmad = p.get("aftensmad_total", total)
         aktive = sum(1 for r in retter if not r.get("fjernet"))
         try:
             start = datetime.date.fromisoformat(p["start"])
@@ -104,6 +105,8 @@ class MadplanSensor(MadplanEntity, SensorEntity):
             "ekstra_entitet": find("todo", "ekstra"),
             "behov": self.madplan.behov,
             "regler": self.madplan.regler,
+            "kostplan_status": "Laver kostplan …" if self.madplan.kostplan_optaget else p.get("kostplan_status"),
+            "kostplan_optaget": self.madplan.kostplan_optaget,
             # Profiler: kortet viser kun den profil, den indloggede bruger hører til ("" = hovedprofilen).
             "profil": self.madplan.profil,
             "butik_noegle": self.madplan.butik,
@@ -163,7 +166,7 @@ class MadplanSensor(MadplanEntity, SensorEntity):
             "total_alle_ca": p.get("total_alle_ca", 0),
             "sparet": p.get("sparet", 0),
             "antal_mangler": p.get("antal_mangler", 0),
-            "pr_kuvert": round(total / (aktive * n), 1) if total and n and aktive else 0,
+            "pr_kuvert": round(aftensmad / (aktive * n), 1) if n and aktive else 0,
             "antal_retter": aktive,
             "retter": [r.get("navn", "") for r in retter],
             "lavet": p.get("lavet"),
@@ -216,6 +219,7 @@ class MadplanDagSensor(MadplanEntity, SensorEntity):
             # AI'ens skøn pr. voksen portion.
             "kcal": _tal(r.get("kcal")),
             "protein": _tal(r.get("protein")),
+            "kostplan": self.madplan.kostplan_dag(self._i, r),
             "billede": r.get("_billede"),
             "ingredienser": r.get("_linjer", []),
             "trin": r.get("trin", []),
