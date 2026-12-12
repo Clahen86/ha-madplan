@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.28.0 – 2026-12-12
+
+- Kostplan: for one or more people who want to lose weight (or eat to a target), Madplan also plans breakfast, lunch and snacks to their daily calories and protein – counting their portion of the dinner, which is still made for everyone. Set it up under Regler. The ingredients go on the shopping list, marked "Kostplan", and each day shows the meals and the day's total against the target. One extra AI call a week
+
 ## 1.27.0 – 2026-12-12
 
 - Madplan for a friend without Home Assistant: an adult link to a profile of its own now lets them manage that profile themselves – their stores, "Handler også i", the rules, automatic plans and their own recipes. They never see or change your plan or anything else in Home Assistant. Child links and links to the main profile work as before
