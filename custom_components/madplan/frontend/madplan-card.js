@@ -11,6 +11,9 @@ const STYR_TILLADT = new Set(["ny", "rester", "flytvis", "flyt", "handler", "fri
   "dpers", "dagmail", "toemkurv", "eplus", "eminus", "fjernbehov", "kladdefjern", "findbehov", "findpriser", "hveruge",
   "harfjern", "enpers", "findret", "envaelg", "enslet", "enmail", "enliste", "enrema", "enbyt", "enudf", "engem", "enantal"]);
 const STYR_SIDER = [...APP_SIDER, "enret"];
+const PROFIL_TILLADT = new Set(["autoplan", "ekstrabutik", "rstep", "rvalg", "rtoggle", "rfjern",
+  "gemmin", "maktiv", "mdage", "mport", "mslet", "maaben", "profilbutikfjern"]);
+const PROFIL_SIDER = [...STYR_SIDER, "regler"];
 const undtagen = (h) => [...h].map((x) => `:not([data-h="${x}"])`).join("");
 
 const esc = (s) =>
@@ -187,7 +190,11 @@ class MadplanCard extends HTMLElement {
     const el = ev.target.closest("[data-h]");
     if (!el) return;
     const h = el.dataset.h;
-    if (this._app && (!(APP_TILLADT.has(h) || (this._styr && STYR_TILLADT.has(h))) || (h === "side" && !(this._styr ? STYR_SIDER : APP_SIDER).includes(el.dataset.side)))) return;
+    if (this._app) {
+      const sider = this._profilStyr ? PROFIL_SIDER : this._styr ? STYR_SIDER : APP_SIDER;
+      if (!(APP_TILLADT.has(h) || (this._styr && STYR_TILLADT.has(h)) || (this._profilStyr && PROFIL_TILLADT.has(h)))) return;
+      if (h === "side" && !sider.includes(el.dataset.side)) return;
+    }
     const dag = Number(el.dataset.dag || 0);
     const id = `${h}-${dag}`;
     if (["ny", "byt", "fjern", "send", "fjernbehov", "toemkurv", "enslet", "mslet", "enbyt"].includes(h) && this._bekraeft !== id) {
@@ -343,6 +350,11 @@ class MadplanCard extends HTMLElement {
         }
         break;
       }
+      case "profilbutikfjern":
+        if (confirm(`Fjern ${el.dataset.navn} og dens madplan?`)) {
+          window.MADPLAN_APP.butik("fjern", el.dataset.k);
+        }
+        break;
       case "autoplan":
         this._kald("madplan", "auto_plan", { entity_id: el.dataset.id, til: el.dataset.til !== "1" });
         break;
@@ -620,7 +632,10 @@ class MadplanCard extends HTMLElement {
         const [min, max, trin] = {
           vegetar: [0, 7, 1], fisk: [0, 7, 1], max_tid: [15, 120, 5], max_tid_weekend: [15, 240, 15], min_varer_ekstra: [1, 5, 1],
         }[felt];
-        const ny = Math.min(max, Math.max(min, Number(r[felt] ?? (felt === "min_varer_ekstra" ? 3 : 0)) + Number(el.dataset.d) * trin));
+        const [nedre, oevre] = this._profilStyr
+          ? ({ max_tid: [10, 180], max_tid_weekend: [10, 300] }[felt] || [min, max])
+          : [min, max];
+        const ny = Math.min(oevre, Math.max(nedre, Number(r[felt] ?? (felt === "min_varer_ekstra" ? 3 : 0)) + Number(el.dataset.d) * trin));
         this._gemRegler({ [felt]: ny });
         break;
       }
@@ -673,6 +688,9 @@ class MadplanCard extends HTMLElement {
           this._hentMinRet(id);
         });
       this._inputs.m_navn = "";
+    } else if (form.dataset.form === "profilbutiktilfoej" && this._profilStyr) {
+      const butik = form.querySelector("select").value;
+      if (butik) window.MADPLAN_APP.butik("tilfoej", butik);
     } else if (form.dataset.form === "nyprofil") {
       const navn = (this._inputs.p_navn || "").trim();
       const butik = form.querySelector("select")?.value;
@@ -718,11 +736,16 @@ class MadplanCard extends HTMLElement {
       delete this._inputs[navn];
     } else if (navn === "r_krav") {
       this._gemRegler({ krav: ev.target.value.trim() });
-    } else if (/^m_(link|noter|ingredienser|fremgangsmaade)_\w+$/.test(navn)) {
+    } else if (/^m_(navn|link|noter|ingredienser|fremgangsmaade)_\w+$/.test(navn)) {
       const [, felt, id] = navn.split("_");
       let v = ev.target.value.trim();
       if (felt === "link" && v && !/^https?:\/\//i.test(v)) v = `https://${v}`;
-      v = v.slice(0, { link: 300, noter: 400, ingredienser: 2000, fremgangsmaade: 4000 }[felt]);
+      if (felt === "navn" && !v) {
+        ev.target.value = this._mineData[id]?.navn || "";
+        delete this._inputs[navn];
+        return;
+      }
+      v = v.slice(0, { navn: 60, link: 300, noter: 400, ingredienser: 2000, fremgangsmaade: 4000 }[felt]);
       if (this._mineData[id]) this._mineData[id][felt] = v;
       delete this._inputs[navn];
       this._minRet({ id, [felt]: v });
@@ -1620,6 +1643,7 @@ class MadplanPanel extends MadplanCard {
     this._fuld = true;
     this._app = !!window.MADPLAN_APP;  // åbnet fra et link uden login
     this._styr = this._app && !!window.MADPLAN_APP.voksen;  // voksen-link: må styre ugens plan
+    this._profilStyr = this._styr && !!window.MADPLAN_APP.profilStyr;
   }
 
   set narrow(v) {
@@ -1889,6 +1913,7 @@ class MadplanPanel extends MadplanCard {
               : !d
                 ? `<div class="mdetaljer"><small class="mhjaelp">Henter opskriften …</small></div>`
                 : `<div class="mdetaljer">
+                ${this._profilStyr ? `<label class="mfelt"><span>Navn</span><input name="m_navn_${esc(m.id)}" maxlength="60" value="${esc(inp("navn") || m.navn)}"></label>` : ""}
                 <div class="rlinje"><span class="rnavn2"><b>Portioner</b><small>Opskriften er til</small></span>
                   <div class="stepper"><button data-h="mport" data-id="${esc(m.id)}" data-d="-1" aria-label="Færre">−</button><span>${esc(d.portioner || 4)} pers.</span>
                   <button data-h="mport" data-id="${esc(m.id)}" data-d="1" aria-label="Flere">+</button></div></div>
@@ -1937,6 +1962,7 @@ class MadplanPanel extends MadplanCard {
       </section>`;
     const faste = (r.faste_dage || []).slice().sort((x, y) => x.dag - y.dag);
     return `<div class="rintro"><ha-icon icon="mdi:information-outline"></ha-icon>Reglerne gælder alle butikker og bruges fra næste madplan. De koster ikke ekstra AI-kald.</div>
+      ${this._profilStyr ? `<section class="rkort">${this._dageValg(a)}</section>` : ""}
       <section class="rkort">
         <div class="rtitel"><span class="rikon"><ha-icon icon="mdi:wallet-outline"></ha-icon></span><span><b>Budget</b><small>Hele ugens aftensmad</small></span></div>
         <label class="budget"><input name="r_budget" type="number" inputmode="numeric" min="0" step="50" placeholder="Intet budget"
@@ -1969,9 +1995,10 @@ class MadplanPanel extends MadplanCard {
         <div class="rlinje"><span class="rikon"><ha-icon icon="mdi:clock-fast"></ha-icon></span><span class="rnavn2"><b>Madspild</b><small>${
           a.kan_madspild
             ? "Ekstra nedsatte varer i de første 2 dage – kan blive udsolgt, så der er altid en almindelig reserve"
+            : this._profilStyr ? "Bruges i butikker med madspildstilbud"
             : 'Kun Netto, føtex og Bilka. Kræver gratis Salling-nøgle – se <a href="https://github.com/Clahen86/ha-madplan/blob/main/docs/guide-salling.md" target="_blank" rel="noopener">guiden</a>'
         }</small></span>
-          <button class="kontakt ${r.madspild ? "til" : ""}" data-h="rtoggle" data-felt="madspild" role="switch" aria-checked="${r.madspild ? "true" : "false"}" aria-label="Madspild" ${a.kan_madspild ? "" : "disabled"}><span></span></button></div>
+          <button class="kontakt ${r.madspild ? "til" : ""}" data-h="rtoggle" data-felt="madspild" role="switch" aria-checked="${r.madspild ? "true" : "false"}" aria-label="Madspild" ${a.kan_madspild || this._profilStyr ? "" : "disabled"}><span></span></button></div>
       </section>
       ${liste("allergier", "mdi:alert-octagon-outline", "Allergier", "Må aldrig indgå. Madplan fanger de fleste varer, men tjek altid varedeklarationen ved alvorlig allergi.", "Fx gluten, laktose, nødder", "roed")}
       ${liste("undgaa", "mdi:thumb-down-outline", "Undgå", "Det vil I ikke have", "Fx svampe eller lever")}
@@ -1992,9 +2019,8 @@ class MadplanPanel extends MadplanCard {
         <textarea name="r_krav" rows="3" placeholder="Fx frilandsæg og økologisk mælk. Børnene kan ikke lide stærk mad.">${esc(this._inputs.r_krav ?? r.krav ?? "")}</textarea>
       </section>
       ${this._butikkerKort(a)}
-      ${this._profilKort(a)}
-      ${this._appKort(a)}
-      ${this._udseendeKort(a)}`;
+      ${this._profilStyr ? `${this._profilButikkerKort()}<h2>Mine retter</h2>${this._mineSide(a)}` : ""}
+      ${this._app ? "" : `${this._profilKort(a)}${this._appKort(a)}${this._udseendeKort(a)}`}`;
   }
 
   /** Profiler (kun administratorer): fx en datter, der bor ude, med egne regler, retter og planer. */
@@ -2081,14 +2107,33 @@ class MadplanPanel extends MadplanCard {
       .catch(() => {});
   }
 
+  _profilButikkerKort() {
+    const butikker = this._hass.madplanButikker || [];
+    const egne = this._hass.madplanProfilbutikker || [];
+    const ledige = butikker.filter(([k]) => !egne.includes(k));
+    return `<section class="rkort">
+      <div class="rtitel"><span class="rikon"><ha-icon icon="mdi:storefront-outline"></ha-icon></span>
+        <span><b>Mine butikker</b><small>Vælg, hvilke butikker du vil have en madplan for</small></span></div>
+      ${butikker.filter(([k]) => egne.includes(k)).map(([k, navn]) => `<div class="rlinje"><span class="rnavn2"><b>${esc(navn)}</b></span>
+        <button class="rchip" data-h="profilbutikfjern" data-k="${esc(k)}" data-navn="${esc(navn)}" ${egne.length <= 1 ? "disabled" : ""}>Fjern</button></div>`).join("")}
+      ${ledige.length ? `<form class="behov-form" data-form="profilbutiktilfoej">
+        <select aria-label="Butik at tilføje">${ledige.map(([k, navn]) => `<option value="${esc(k)}">${esc(navn)}</option>`).join("")}</select>
+        <button type="submit" class="rchip">Tilføj butik</button></form>` : ""}
+    </section>`;
+  }
+
   /** Andre kæder, man også handler i - kun for den valgte butik. */
   _butikkerKort(a) {
     const valgt = a.ekstra_butikker || [];
     const min = (a.regler || {}).min_varer_ekstra ?? 3;
+    const autoPlaner = this._profilStyr ? this._planer().map((id) => {
+      const attrs = this._hass.states[id].attributes;
+      return [id, attrs.butik, !!attrs.auto_plan];
+    }) : (a.auto_planer || []);
     return `<section class="rkort">
         <div class="rtitel"><span class="rikon"><ha-icon icon="mdi:calendar-sync-outline"></ha-icon></span>
           <span><b>Automatisk plan</b><small>Ny plan hver lørdag – hver butik koster ét AI-kald</small></span></div>
-        ${(a.auto_planer || [])
+        ${autoPlaner
           .map(([id, navn, til]) => `<div class="rlinje"><span class="rnavn2"><b>${esc(navn)}</b><small>${til ? "Laver plan lørdag" : "Kun når du trykker"}</small></span>
             <button class="kontakt ${til ? "til" : ""}" data-h="autoplan" data-id="${esc(id)}" data-til="${til ? 1 : 0}" role="switch" aria-checked="${til}" aria-label="Automatisk plan ${esc(navn)}"><span></span></button></div>`)
           .join("")}
@@ -2299,7 +2344,7 @@ class MadplanPanel extends MadplanCard {
     }
     const mangler = [...this._varer, ...this._ekstra].filter((v) => v.status !== "completed").length;
     this.shadowRoot.innerHTML = `<style>${CSS}${PANEL_CSS}</style>
-      <div class="app ${this._app ? "applink" : ""} ${this._styr ? "appstyr" : ""} design-${esc(this._udseende?.design || "farverig")}" style="--brand:${esc(farve)};--brand-tekst:${tekstPaa(farve)}">
+      <div class="app ${this._app ? "applink" : ""} ${this._styr ? "appstyr" : ""} ${this._profilStyr ? "appprofil" : ""} design-${esc(this._udseende?.design || "farverig")}" style="--brand:${esc(farve)};--brand-tekst:${tekstPaa(farve)}">
         <header class="hero">
           <div class="hrad">
             <ha-menu-button></ha-menu-button>${logo}
@@ -2315,7 +2360,7 @@ class MadplanPanel extends MadplanCard {
                   "Indkøb",
                   "mdi:cart-outline",
                   mangler,
-                )}${this._styr ? this._navFane("enret", "Én ret", "mdi:fridge-outline") : ""}${this._app ? "" : `${this._navFane("enret", "Én ret", "mdi:fridge-outline")}${this._navFane("mine", "Mine retter", "mdi:heart-outline")}${this._navFane(
+                )}${this._styr ? this._navFane("enret", "Én ret", "mdi:fridge-outline") : ""}${this._profilStyr ? this._navFane("regler", "Regler", "mdi:tune-variant") : ""}${this._app ? "" : `${this._navFane("enret", "Én ret", "mdi:fridge-outline")}${this._navFane("mine", "Mine retter", "mdi:heart-outline")}${this._navFane(
                   "regler",
                   "Regler",
                   "mdi:tune-variant",
@@ -2620,7 +2665,9 @@ const PANEL_CSS = `
   .applink .hhjaelp, .applink .hplus, .applink ha-menu-button, .applink .advarsler,
   .applink:not(.appstyr) .styring, .applink:not(.appstyr) form, .applink:not(.appstyr) .ekstra > .hjaelp, .applink:not(.appstyr) .chips.kladde,
   .applink:not(.appstyr) [data-h]:not([data-h="butik"]):not([data-h="dag"]):not([data-h="aabn"]):not([data-h="side"]):not([data-h="forrige"]):not([data-h="naeste"]):not([data-h="fane"]):not([data-h="hjemme"]):not([data-h="vare"]):not([data-h="husknap"]),
-  .appstyr form:not([data-form="behov"]):not([data-form="har"]):not([data-form="egen"]), .appstyr [data-h]${undtagen(APP_TILLADT)}${undtagen(STYR_TILLADT)} { display: none !important; }
+  .appstyr form:not([data-form="behov"]):not([data-form="har"]):not([data-form="egen"]):not([data-form="rliste"]):not([data-form="rfast"]):not([data-form="mny"]):not([data-form="profilbutiktilfoej"]),
+  .appstyr:not(.appprofil) [data-h]${undtagen(APP_TILLADT)}${undtagen(STYR_TILLADT)},
+  .appprofil [data-h]${undtagen(APP_TILLADT)}${undtagen(STYR_TILLADT)}${undtagen(PROFIL_TILLADT)} { display: none !important; }
   .phjaelp { display: block; color: var(--secondary-text-color); font-size: 12px; margin-top: 6px; line-height: 1.4; }
   .rlinje .stepper span { min-width: 54px; justify-content: center; }
   .rchip { display: inline-flex; align-items: center; gap: 4px; padding: 7px 9px 7px 13px; border-radius: 18px; border: none; cursor: pointer;

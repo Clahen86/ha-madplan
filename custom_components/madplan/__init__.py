@@ -20,7 +20,18 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util, slugify
 
-from .const import BUTIKKER, CONF_PROFIL, DOMAIN
+from .const import (
+    BUTIKKER,
+    CONF_AI_ENTITY,
+    CONF_BUTIK,
+    CONF_INDKOBSLISTE,
+    CONF_NOTIFY,
+    CONF_PROFIL,
+    CONF_REMA_EMAIL,
+    CONF_REMA_KODE,
+    CONF_SALLING_NOEGLE,
+    DOMAIN,
+)
 from .planlaegger import Madplan
 
 PLATFORMS = [Platform.BUTTON, Platform.NUMBER, Platform.SENSOR, Platform.TODO]
@@ -132,6 +143,27 @@ PROFIL_SKEMA = vol.Schema(
 SLET_PROFIL_SKEMA = vol.Schema({vol.Optional("entity_id"): cv.entity_id, vol.Required("id"): cv.string})
 
 type MadplanConfigEntry = ConfigEntry[Madplan]
+
+
+async def async_tilfoej_profilbutik(
+    hass: HomeAssistant, profil: str, butik: str, standard: ConfigEntry, *, fra_link: bool = False
+) -> bool:
+    """Opret en butik med samme AI og nøgler som en eksisterende butik."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if any(e.data.get(CONF_PROFIL) == profil and e.data.get(CONF_BUTIK) == butik for e in entries):
+        return False
+    kilde = next((e for e in entries if e.data.get(CONF_BUTIK) == butik), standard)
+    options = {
+        k: v for k, v in kilde.options.items()
+        if k not in (CONF_NOTIFY, CONF_INDKOBSLISTE, CONF_REMA_EMAIL, CONF_REMA_KODE)
+    }
+    if fra_link:
+        # En anden profils lokale Salling-butik skal ikke vises i linket.
+        options = {k: v for k, v in options.items() if k in (CONF_AI_ENTITY, CONF_SALLING_NOEGLE)}
+    resultat = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "profil"}, data={CONF_BUTIK: butik, CONF_PROFIL: profil, "options": options}
+    )
+    return resultat["type"] == "create_entry"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -354,19 +386,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 pid, i = f"{base}_{i}", i + 1
             reg["profiler"][pid] = {"navn": navn, "brugere": brugere}
         await m.async_gem_profiler(reg)
-        if call.data.get("butik") and pid != "hoved" and not any(
-            e.data.get(CONF_PROFIL) == pid and e.data.get("butik") == call.data["butik"]
-            for e in hass.config_entries.async_entries(DOMAIN)
-        ):
-            # Samme AI og nøgler som de andre butikker - men ikke jeres mail, liste eller REMA-login.
-            kilde = next(
-                (e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("butik") == call.data["butik"]),
-                m.entry,
-            )
-            options = {k: v for k, v in kilde.options.items() if k not in ("notify_service", "indkobsliste", "rema_email", "rema_kode")}
-            await hass.config_entries.flow.async_init(
-                DOMAIN, context={"source": "profil"}, data={"butik": call.data["butik"], CONF_PROFIL: pid, "options": options}
-            )
+        if (butik := call.data.get("butik")) and pid != "hoved":
+            await async_tilfoej_profilbutik(hass, pid, butik, m.entry)
         _opdater_alle()
         return {"id": pid}
 

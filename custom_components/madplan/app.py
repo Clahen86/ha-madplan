@@ -6,7 +6,7 @@ for sig, som kan lægges på hjemmeskærmen som en app. Linket er nøglen. Et li
 - børn (standard): kan kun læse madplanen og krydse varer af på indkøbslisten
 - voksen: kan også styre ugens plan - ny madplan, bytte eller fjerne en ret, dage, personer, hvem der laver mad,
   ekstra varer og sende indkøbslisten - og bruge "Én ret" (hvad har I i køleskabet). Kun Madplans egne handlinger
-  på linkets egne planer (STYR), aldrig regler, profiler, hjælp eller andet i Home Assistant.
+  på linkets egne planer. En navngiven profil kan også styre sine butikker, regler og egne opskrifter.
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from . import todo
-from .const import DOMAIN
+from . import async_tilfoej_profilbutik, todo
+from .const import BUTIKKER, CONF_BUTIK, CONF_PROFIL, DOMAIN
 
 PAGE = "/madplan_app"
 API = "/api/madplan/app"
@@ -39,12 +39,18 @@ DATA = "madplan_app"  # hass.data - ikke hass.data[DOMAIN], det er planernes fæ
 SKJULT = frozenset({"profiler", "auto_planer", "mine_retter", "en_ret", "en_ret_status"})
 EN_RET = frozenset({"en_ret", "en_ret_status"})  # "Én ret" - kun for et voksen-link
 ROLLER = ("boern", "voksen")
-# Det, et voksen-link må kalde: Madplans egne handlinger for ugens plan og "Én ret". Ikke regler, profiler, hjælp osv.
+# Handlinger for ugens plan og "Én ret".
 STYR = frozenset({"ny_plan", "byt_ret", "fjern_ret", "flyt_ret", "udfoerlig_opskrift", "overfoer", "tilfoej_behov", "fjern_behov",
                   "egen_vare", "hver_uge", "find_priser",
                   "ekstra_antal", "marker", "toem_kurv", "dag_kok", "dag_personer", "rester", "dag_mail",
                   "en_ret", "slet_en_ret", "en_ret_paa_listen", "en_ret_mail", "en_ret_byt", "en_ret_udfoerlig",
                   "en_ret_personer", "en_ret_gem", "en_ret_rema"})
+PROFIL_STYR = frozenset({"gem_regler", "ekstra_butikker", "auto_plan", "gem_min_ret", "slet_min_ret", "hent_min_ret"})
+MED_SVAR = frozenset({"gem_min_ret", "hent_min_ret"})
+BUTIK = vol.Schema({
+    vol.Required("handling"): vol.In(["tilfoej", "fjern"]),
+    vol.Required("butik"): vol.In(list(BUTIKKER)),
+})
 KALD = vol.Schema(
     {
         vol.Required("domain"): vol.In(["madplan", "number"]),
@@ -111,6 +117,10 @@ def _madplaner(hass: HomeAssistant, profil: str) -> list:
     return [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN) if e.runtime_data.profil == profil]
 
 
+def _profilbutikker(hass: HomeAssistant, profil: str) -> list:
+    return [e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get(CONF_PROFIL) == profil]
+
+
 def _plan_id(hass: HomeAssistant, m) -> str | None:
     return er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{m.entry.entry_id}_total")
 
@@ -123,11 +133,16 @@ def oejebliksbillede(hass: HomeAssistant, link: dict[str, Any]) -> dict[str, Any
     """Alt hvad kortet skal bruge til linkets profil: planernes og dagenes tilstand og indkøbslisterne."""
     states: dict[str, Any] = {}
     lister: dict[str, list[dict[str, Any]]] = {}
-    for m in _madplaner(hass, link.get("profil") or ""):
+    profil = link.get("profil") or ""
+    profil_styr = kan_styre_profil(link)
+    skjul = SKJULT - EN_RET if voksen(link) else SKJULT
+    if profil_styr:
+        skjul -= {"mine_retter"}
+    for m in _madplaner(hass, profil):
         eid = _plan_id(hass, m)
         if not eid or not (s := hass.states.get(eid)):
             continue
-        states[eid] = _tilstand(s, SKJULT - EN_RET if voksen(link) else SKJULT)
+        states[eid] = _tilstand(s, skjul)
         a = s.attributes
         for x in [*(a.get("dag_entiteter") or []), a.get("personer_entitet")]:
             if x and (d := hass.states.get(x)):
@@ -139,7 +154,11 @@ def oejebliksbillede(hass: HomeAssistant, link: dict[str, Any]) -> dict[str, Any
     if voksen(link):  # "Hvem laver mad?": husets personer, kun navnet
         for p in hass.states.async_all("person"):
             states[p.entity_id] = {"entity_id": p.entity_id, "state": "", "attributes": {"friendly_name": p.name}}
-    return {"navn": link.get("navn"), "rolle": rolle(link), "states": states, "todo": lister}
+    data = {"navn": link.get("navn"), "rolle": rolle(link), "states": states, "todo": lister}
+    if profil_styr:
+        data["butikker"] = [[k, navn] for k, (navn, _) in BUTIKKER.items()]
+        data["profilbutikker"] = [e.data.get(CONF_BUTIK) for e in _profilbutikker(hass, profil)]
+    return data
 
 
 def rolle(link: dict[str, Any]) -> str:
@@ -150,8 +169,12 @@ def voksen(link: dict[str, Any]) -> bool:
     return rolle(link) == "voksen"
 
 
+def kan_styre_profil(link: dict[str, Any]) -> bool:
+    return voksen(link) and bool(link.get("profil")) and link["profil"] != "hoved"
+
+
 def tilladt(hass: HomeAssistant, link: dict[str, Any], d: dict[str, Any]):
-    """Planen, hvis et voksen-link må lave det kald, ellers None (eller en tekst med grunden)."""
+    """Planen, hvis et voksen-link må lave det kald, ellers None."""
     if not voksen(link):
         return None
     eid = d["data"].get("entity_id")
@@ -166,7 +189,9 @@ def tilladt(hass: HomeAssistant, link: dict[str, Any], d: dict[str, Any]):
         return None
     if eid not in planer:
         return None
-    if d["service"] == "gem_regler":  # kun ugens frie dage, ikke reglerne
+    if d["service"] in PROFIL_STYR and kan_styre_profil(link):
+        return planer[eid]
+    if d["service"] == "gem_regler":  # hovedprofilen kan stadig vælge ugens frie dage
         return planer[eid] if set(d["data"]) <= {"entity_id", "fri_dage"} else None
     return planer[eid] if d["service"] in STYR else None
 
@@ -207,6 +232,7 @@ class AppSideView(HomeAssistantView):
             return web.Response(status=HTTPStatus.NOT_FOUND)
         html = (SIDE.replace("{{base}}", base).replace("{{api}}", f"{API}/{token}")
                 .replace("{{voksen}}", "true" if voksen(link) else "false")
+                .replace("{{profil_styr}}", "true" if kan_styre_profil(link) else "false")
                 .replace("{{js}}", self.hass.data.get("madplan_kort_url", "/madplan/madplan-card.js")))
         return web.Response(text=html, content_type="text/html",
                             headers={"Cache-Control": "no-cache", "Referrer-Policy": "no-referrer"})
@@ -223,7 +249,7 @@ class AppIkonView(HomeAssistantView):
 
 
 class AppApiView(HomeAssistantView):
-    """Det eneste, et link kan: læse madplanen (data) og krydse en vare af (marker)."""
+    """Linkets data og rollebegrænsede handlinger."""
 
     url = API + "/{token}/{handling}"
     name = "api:madplan:app"
@@ -231,6 +257,7 @@ class AppApiView(HomeAssistantView):
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
+        self._butik_laas = asyncio.Lock()
 
     async def get(self, request: web.Request, token: str, handling: str) -> web.Response:
         link = _link(self.hass, token)
@@ -244,6 +271,8 @@ class AppApiView(HomeAssistantView):
             return self.json_message("Dette link er ikke længere i brug", HTTPStatus.NOT_FOUND)
         if handling == "kald":
             return await self._kald(request, link)
+        if handling == "butik":
+            return await self._butik(request, token)
         if handling != "marker":
             return self.json_message("Ukendt", HTTPStatus.NOT_FOUND)
         try:
@@ -257,6 +286,37 @@ class AppApiView(HomeAssistantView):
         await m.async_marker(d["liste"], d["uid"], d["felt"], d["vaerdi"])
         return self.json(oejebliksbillede(self.hass, link))
 
+    async def _butik(self, request: web.Request, token: str) -> web.Response:
+        try:
+            d = BUTIK(await request.json())
+        except (ValueError, vol.Invalid):
+            return self.json_message("Forkert forespørgsel", HTTPStatus.BAD_REQUEST)
+        async with self._butik_laas:
+            link = _link(self.hass, token)
+            if not link or not kan_styre_profil(link):
+                return self.json_message("Det kan dette link ikke", HTTPStatus.FORBIDDEN)
+            profil = link["profil"]
+            butikker = _profilbutikker(self.hass, profil)
+            if not butikker:
+                return self.json_message("Profilen har ingen butikker", HTTPStatus.BAD_REQUEST)
+            butik = d["butik"]
+            valgt = next((e for e in butikker if e.data.get(CONF_BUTIK) == butik), None)
+            try:
+                if d["handling"] == "tilfoej":
+                    if valgt is None and not await async_tilfoej_profilbutik(
+                        self.hass, profil, butik, butikker[0], fra_link=True
+                    ):
+                        return self.json_message("Butikken kunne ikke tilføjes", HTTPStatus.CONFLICT)
+                elif valgt is None:
+                    return self.json_message("Butikken er ikke i din profil", HTTPStatus.BAD_REQUEST)
+                elif len(butikker) == 1:
+                    return self.json_message("Du skal beholde mindst én butik", HTTPStatus.CONFLICT)
+                else:
+                    await self.hass.config_entries.async_remove(valgt.entry_id)
+            except HomeAssistantError:
+                return self.json_message("Butikken kunne ikke ændres", HTTPStatus.BAD_REQUEST)
+        return self.json(oejebliksbillede(self.hass, link), headers={"Cache-Control": "no-store"})
+
     async def _kald(self, request: web.Request, link: dict[str, Any]) -> web.Response:
         """Et voksen-link styrer ugens plan. En ny plan (AI) kan tage et minut: så svarer vi før, og den kører færdig."""
         try:
@@ -265,16 +325,26 @@ class AppApiView(HomeAssistantView):
             return self.json_message("Forkert forespørgsel", HTTPStatus.BAD_REQUEST)
         if tilladt(self.hass, link, d) is None:
             return self.json_message("Det kan dette link ikke", HTTPStatus.FORBIDDEN)
-        opgave = self.hass.async_create_task(
-            self.hass.services.async_call(d["domain"], d["service"], d["data"], blocking=True, context=Context())
+        med_svar = d["domain"] == DOMAIN and d["service"] in MED_SVAR
+        kald = self.hass.services.async_call(
+            d["domain"], d["service"], d["data"], blocking=True, context=Context(), return_response=med_svar
         )
+        svar = None
         try:
-            await asyncio.wait_for(asyncio.shield(opgave), 15)
+            if d["domain"] == DOMAIN and d["service"] in PROFIL_STYR:
+                svar = await kald
+            else:
+                opgave = self.hass.async_create_task(kald)
+                await asyncio.wait_for(asyncio.shield(opgave), 15)
         except TimeoutError:
-            pass  # kører videre; appen henter planen igen
+            pass  # lange kald kører videre; appen henter planen igen
         except (HomeAssistantError, vol.Invalid, ValueError) as err:
             return self.json_message(str(err) or "Det gik ikke", HTTPStatus.BAD_REQUEST)
-        return self.json(oejebliksbillede(self.hass, link))
+        billede = oejebliksbillede(self.hass, link)
+        if med_svar:
+            billede["response"] = svar
+        return self.json(billede, headers={"Cache-Control": "no-store"})
+
 
 
 def _app_url(hass: HomeAssistant) -> tuple[str, bool]:
@@ -348,7 +418,7 @@ madplan-panel{flex:1;min-height:0;display:block;--primary-color:#03a9f4;--primar
 // Kortet taler med Home Assistant gennem linket i stedet for et login: en lille stand-in for HA's forbindelse.
 (() => {
   const API = "{{api}}";
-  window.MADPLAN_APP = { api: API, base: "{{base}}", voksen: {{voksen}} };
+  window.MADPLAN_APP = { api: API, base: "{{base}}", voksen: {{voksen}}, profilStyr: {{profil_styr}} };
   // Ikoner som i Home Assistant: HA's egne mdi-filer, som ikke kræver login.
   if (!customElements.get("ha-icon")) {
     let meta = null;
@@ -385,13 +455,22 @@ madplan-panel{flex:1;min-height:0;display:block;--primary-color:#03a9f4;--primar
       if (data) Promise.resolve().then(() => cb({ items: data.todo[msg.entity_id] || [] }));
       return Promise.resolve(async () => abonnenter[msg.entity_id].delete(cb));
     },
-    sendMessagePromise: (msg) => msg.type === "frontend/get_user_data" ? Promise.resolve({ value: null }) : Promise.reject(new Error("unsupported")),
+    sendMessagePromise(msg) {
+      if (msg.type === "frontend/get_user_data") return Promise.resolve({ value: null });
+      if (window.MADPLAN_APP.profilStyr && msg.type === "call_service" && msg.domain === "madplan"
+          && ["gem_min_ret", "hent_min_ret"].includes(msg.service)) {
+        return callService(msg.domain, msg.service, msg.service_data);
+      }
+      return Promise.reject(new Error("unsupported"));
+    },
   };
   const vis = (d) => {
-    const s = JSON.stringify(d);
-    if (!d || s === sidst) return;
+    if (!d) return;
+    const { response, ...billede } = d;
+    const s = JSON.stringify(billede);
+    if (s === sidst) return;
     sidst = s;
-    data = d;
+    data = billede;
     window.MADPLAN_APP.vist = true;
     const el = document.querySelector("madplan-panel");
     if (el) el.hass = hass();
@@ -399,16 +478,17 @@ madplan-panel{flex:1;min-height:0;display:block;--primary-color:#03a9f4;--primar
   };
   const svar = (r) => (r.status === 404 ? (vaek(), null) : r.ok ? r.json() : null);
   const hent = () => fetch(`${API}/data`, { cache: "no-store" }).then(svar).then(vis).catch(() => {});
-  // Børn: kun kryds en vare af. Voksne: også ugens plan - serveren tjekker hvert kald.
+  // Serveren tjekker rolle og profil for hvert kald.
   const post = (sti, body) => fetch(`${API}/${sti}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const fejl = async (r) => { if (r.status === 404) return svar(r); if (!r.ok) { let t = "Det gik ikke"; try { t = (await r.json()).message || t; } catch (e) { /* */ } alert(t); return null; } return r.json(); };
   const callService = (domain, service, d) => {
     if (window.MADPLAN_APP.voksen && d && d.entity_id) {
-      return post("kald", { domain, service, data: d }).then(fejl).then((x) => { vis(x); setTimeout(hent, 4000); setTimeout(hent, 20000); });
+      return post("kald", { domain, service, data: d }).then(fejl).then((x) => { vis(x); setTimeout(hent, 4000); setTimeout(hent, 20000); return x; });
     }
     return domain === "madplan" && service === "marker" ? post("marker", d).then(svar).then(vis) : Promise.reject(new Error("Ikke i appen"));
   };
-  const hass = () => ({ connection: conn, states: data ? data.states : {}, user: { id: "", name: data && data.navn, is_admin: false },
+  window.MADPLAN_APP.butik = (handling, butik) => post("butik", { handling, butik }).then(fejl).then((x) => { vis(x); hent(); });
+  const hass = () => ({ madplanButikker: data?.butikker, madplanProfilbutikker: data?.profilbutikker, connection: conn, states: data ? data.states : {}, user: { id: "", name: data && data.navn, is_admin: false },
     language: "da", locale: { language: "da" }, themes: { darkMode: dark.matches }, callService,
     callWS: () => Promise.reject(new Error("Ikke i appen")) });
   window.MADPLAN_APP.hent = hent;
