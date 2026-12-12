@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.26.0 – 2026-12-12
+
+- Print a recipe: a "Print" button on each day's recipe gives a clean page with the ingredients, the steps (the detailed ones when you have them), tips and your notes – no menus or buttons
+
 ## 1.25.1 – 2026-12-11
 
 - Fix: after switching a recipe's tab (Ingredients / How to), the panel stopped redrawing, so "Send indkøbsliste" and other buttons seemed to do nothing
