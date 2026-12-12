@@ -2754,7 +2754,8 @@ const PANEL_CSS = `
   .applink .hhjaelp, .applink .hplus, .applink ha-menu-button, .applink .advarsler,
   .applink:not(.appstyr) .styring, .applink:not(.appstyr) form, .applink:not(.appstyr) .ekstra > .hjaelp, .applink:not(.appstyr) .chips.kladde,
   .applink:not(.appstyr) [data-h]:not([data-h="butik"]):not([data-h="dag"]):not([data-h="aabn"]):not([data-h="side"]):not([data-h="forrige"]):not([data-h="naeste"]):not([data-h="fane"]):not([data-h="hjemme"]):not([data-h="vare"]):not([data-h="husknap"]),
-  .appstyr form:not([data-form="behov"]):not([data-form="har"]):not([data-form="egen"]):not([data-form="rliste"]):not([data-form="rfast"]):not([data-form="mny"]):not([data-form="profilbutiktilfoej"]),
+  .appstyr form:not([data-form="behov"]):not([data-form="har"]):not([data-form="egen"]):not([data-form="rliste"]):not([data-form="rfast"]):not([data-form="mny"]):not([data-form="profilbutiktilfoej"]):not([data-form="kostplan"]),
+  .appstyr:not(.appprofil) form[data-form="kostplan"],
   .appstyr:not(.appprofil) [data-h]${undtagen(APP_TILLADT)}${undtagen(STYR_TILLADT)},
   .appprofil [data-h]${undtagen(APP_TILLADT)}${undtagen(STYR_TILLADT)}${undtagen(PROFIL_TILLADT)} { display: none !important; }
   .phjaelp { display: block; color: var(--secondary-text-color); font-size: 12px; margin-top: 6px; line-height: 1.4; }
