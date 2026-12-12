@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.27.0 – 2026-12-12
+
+- Madplan for a friend without Home Assistant: an adult link to a profile of its own now lets them manage that profile themselves – their stores, "Handler også i", the rules, automatic plans and their own recipes. They never see or change your plan or anything else in Home Assistant. Child links and links to the main profile work as before
+
 ## 1.26.0 – 2026-12-12
 
 - Print a recipe: a "Print" button on each day's recipe gives a clean page with the ingredients, the steps (the detailed ones when you have them), tips and your notes – no menus or buttons
