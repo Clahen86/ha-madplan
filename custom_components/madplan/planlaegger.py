@@ -216,7 +216,7 @@ class Madplan:
             if e.get("kurv") and not e.get("koebt_tid"):
                 e["koebt_tid"] = time.time()  # købt før 1.24.1: de 2 timer regnes herfra
         self._ryd_koebte()  # købt for mere end 2 timer siden, mens HA var nede
-        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 5:
+        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 6:
             self.entry.async_create_background_task(self.hass, self._reparer_listen(), "madplan_reparer_listen")
         if any(e.get("kurv") and not e.get("skjult") for e in self.plan.get("ekstra") or []):
             self.entry.async_on_unload(async_call_later(self.hass, KOEBT_VAEK + 5, self._ryd_koebte_job))
@@ -244,7 +244,7 @@ class Madplan:
                                   for ing in ret.get("ingredienser") or [] if isinstance(ing, dict))
                     if i > idag and forkert or i == idag and self.ikke_paa_listen(ret):
                         ret.pop("udfoerlig", None)  # laves igen, når man beder om den - nu med det rigtige
-                self.plan["rettet"] = 5
+                self.plan["rettet"] = 6  # 6: 1.28.2, beholdningens mængde
                 self._totaler()
                 await self._gem()
             self.opdater()
@@ -2471,7 +2471,8 @@ class Madplan:
         if r.get("beholdning"):
             dele.append(
                 "DET HAR I ALLEREDE (fryser og skab, er betalt): " + "; ".join(r["beholdning"]) + ". Brug det gerne i "
-                "ugens retter i stedet for at købe det (en stor mængde gerne i 2-3 retter), og skriv varen som 'H:' + "
+                "ugens retter i stedet for at købe det (en stor mængde gerne i 2-3 retter), men aldrig mere end den mængde, "
+                "der står - resten købes. Skriv varen som 'H:' + "
                 "navnet præcis som her uden mængde (fx 'H:hakket oksekød')."
             )
         if r["krav"].strip():
@@ -2714,6 +2715,12 @@ class Madplan:
         retter = [(i, ret, False) for i, ret in enumerate(self.plan["retter"])]
         retter += [(i, maaltid, True) for i, personer in enumerate(self.plan.get("kostplan") or [])
                    for person in personer for maaltid in person["maaltider"]]
+        # Så meget har I af hver vare i beholdningen (fx {"kyllingekød": (1000, "g")}): det, planen bruger ud over det,
+        # købes som en almindelig vare og kommer på indkøbslisten.
+        har_hjemme = {}
+        for linje in self.regler.get("beholdning") or []:
+            if (vare := beholdning_vare(linje)) and (m := beholdning_maengde(linje)):
+                har_hjemme[vare] = list(m)
         for i, ret, kostplan in retter:
             pris = 0.0
             linjer = []
@@ -2727,6 +2734,16 @@ class Madplan:
                 except (TypeError, ValueError):
                     mgd, pakke = 0.0, 0.0
                 enhed = ing.get("enhed", "")
+                v_ = str(ing.get("vare") or "")
+                if v_.startswith("H:") and (rest := har_hjemme.get(v_[2:])) and mgd:
+                    brug = _i_enhed(mgd, enhed, rest[1])
+                    if brug is not None:
+                        if brug <= rest[0] + 1e-6:
+                            rest[0] -= brug
+                        else:
+                            # Mere end I har: den ret køber varen (købes, kommer på listen)
+                            ing["vare"] = f"S:{str(ing.get('navn') or v_[2:]).strip().lower()}"
+                            ing.pop("pakke", None)
                 vis = f"{round(mgd) if mgd >= 10 else round(mgd, 1):g} {enhed}".strip() if mgd else ""
                 linjer.append(f"{vis} {ing.get('navn', '')}".strip() if vis else f"{ing.get('navn', '')} (efter smag)")
                 info = self._slaa_op(ing.get("vare"), start)
@@ -3120,6 +3137,26 @@ def beholdning_vare(linje: Any) -> str:
     t = re.sub(r"^(?:ca\.?\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|l|dl|ml|stk\.?|pakker?|poser?|bakker?|dåser?)?\s+", "", t)
     t = re.sub(r"[,(]?\s*(?:ca\.?\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|l|dl|ml|stk\.?|pakker?|poser?|bakker?|dåser?)?\)?$", "", t)
     return t.strip(" ,")
+
+
+_ENHED = {"g": (1, "g"), "kg": (1000, "g"), "ml": (1, "ml"), "dl": (100, "ml"), "l": (1000, "ml"), "stk": (1, "stk"),
+          "stk.": (1, "stk")}
+
+
+def beholdning_maengde(linje: Any) -> tuple[float, str] | None:
+    """"10 kg hakket oksekød" / "kyllingekød, 1 kg" -> (10000.0, "g"); uden mængde: None (så bruges det frit)."""
+    t = re.sub(r"\s+", " ", str(linje or "")).strip().lower()
+    m = re.search(r"(?:^|[\s,(])(\d+(?:[.,]\d+)?)\s*(kg|g|l|dl|ml|stk\.?)(?=$|[\s,)])", t)
+    if not m:
+        return None
+    f, base = _ENHED[m.group(2)]
+    return float(m.group(1).replace(",", ".")) * f, base
+
+
+def _i_enhed(mgd: float, enhed: str, base: str) -> float | None:
+    """En opskrifts mængde i beholdningens enhed (g/ml/stk), eller None når de ikke kan sammenlignes."""
+    e = _ENHED.get(str(enhed or "").strip().lower())
+    return mgd * e[0] if e and e[1] == base else None
 
 
 def _soege_noegle(vare: Any) -> str:

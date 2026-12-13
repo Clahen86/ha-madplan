@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.28.2 – 2026-12-13
+
+- "What we have" now counts the amount: if you have 1 kg of chicken and the week uses more, the rest goes on the shopping list, and the plan is told not to use more than you have. Your current plan is recalculated once
+
 ## 1.28.1 – 2026-12-12
 
 - Fix: a profile's own adult link can now set the Kostplan's name, calories and protein – the fields were hidden in the link app
