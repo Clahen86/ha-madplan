@@ -48,8 +48,10 @@ async def test_mere_end_vi_har_koebes(hass: HomeAssistant) -> None:
     m._beregn(ny=True)
     hjemme = [v for v in m.plan["varer"] if v["key"] == "H:kyllingekød"]
     koeb = [v for v in m.plan["varer"] if "kylling" in v["navn"].lower() and not v.get("hjemme")]
-    assert hjemme and hjemme[0]["beholdning"]["g"] == pytest.approx(800)
+    # 1 kg fra jeres eget først, kun de manglende 200 g købes
+    assert hjemme and hjemme[0]["beholdning"]["g"] == pytest.approx(1000)
     assert koeb, "det ud over 1 kg skal på indkøbslisten"
+    assert all(len(r["_linjer"]) == 1 for r in retter)  # opskriften får ingen ekstra linje
 
 
 async def test_kylling_er_ikke_oksekoed(hass: HomeAssistant) -> None:
@@ -72,3 +74,18 @@ async def test_gammel_plan_med_kylling_som_oksekoed(hass: HomeAssistant) -> None
     m._beregn(ny=True)
     assert ret["ingredienser"][0]["vare"] == "H:hakket kyllingekød"
     assert not [v for v in m.plan["varer"] if v["key"] == "H:hakket oksekød"]
+
+
+async def test_koebt_kylling_bruger_eget_foerst(hass: HomeAssistant) -> None:
+    """En plan fra 1.28.3: kyllingen blev købt (R:), selv om I har 1 kg - nu bruges jeres eget først."""
+    m, _ = await lav_madplan(hass)
+    m._p["regler"] = {**m.regler, "beholdning": ["1 kg hakket kyllingekød"]}
+    m.katalog, m.tilbud = {}, {}
+    for ret in m.plan["retter"][:2]:
+        ret["ingredienser"] = [{"navn": "Hakket kylling", "vare": "S:hakket kylling", "pr_person": 1200 / m.personer, "enhed": "g"},
+                               {"navn": "Kylling", "vare": "S:kylling", "pr_person": 10, "enhed": "g"}]
+    m._beregn(ny=True)
+    [h] = [v for v in m.plan["varer"] if v["key"] == "H:hakket kyllingekød"]
+    assert h["beholdning"]["g"] == pytest.approx(1000)
+    assert [v for v in m.plan["varer"] if v["key"] == "S:hakket kylling"]  # de manglende 1,4 kg
+    assert m.plan["retter"][0]["ingredienser"][1]["vare"] != "H:hakket kyllingekød"  # "kylling" alene: ikke den hakkede

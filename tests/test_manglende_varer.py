@@ -81,7 +81,7 @@ async def test_gemt_plan_rettes_ved_start(hass: HomeAssistant) -> None:
     assert varer["S:cherrytomater"]["skjult"]  # kun til i går
     assert not varer["T:t1"]["skjult"]  # bruges i morgen
     assert "udfoerlig" in m.plan["retter"][1] and "udfoerlig" not in m.plan["retter"][2]
-    assert m.plan["rettet"] == 7
+    assert m.plan["rettet"] == 8
 
 
 async def test_ikke_paa_listen_siges_i_opskriften(hass: HomeAssistant) -> None:

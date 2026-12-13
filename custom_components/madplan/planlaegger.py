@@ -216,7 +216,7 @@ class Madplan:
             if e.get("kurv") and not e.get("koebt_tid"):
                 e["koebt_tid"] = time.time()  # købt før 1.24.1: de 2 timer regnes herfra
         self._ryd_koebte()  # købt for mere end 2 timer siden, mens HA var nede
-        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 7:
+        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 8:
             self.entry.async_create_background_task(self.hass, self._reparer_listen(), "madplan_reparer_listen")
         if any(e.get("kurv") and not e.get("skjult") for e in self.plan.get("ekstra") or []):
             self.entry.async_on_unload(async_call_later(self.hass, KOEBT_VAEK + 5, self._ryd_koebte_job))
@@ -244,7 +244,7 @@ class Madplan:
                                   for ing in ret.get("ingredienser") or [] if isinstance(ing, dict))
                     if i > idag and forkert or i == idag and self.ikke_paa_listen(ret):
                         ret.pop("udfoerlig", None)  # laves igen, når man beder om den - nu med det rigtige
-                self.plan["rettet"] = 7  # 6: 1.28.2, beholdningens mængde; 7: 1.28.3, kylling er ikke oksekød
+                self.plan["rettet"] = 8  # 6: 1.28.2, beholdningens mængde; 7: 1.28.3, kylling er ikke oksekød; 8: 1.28.4, eget først
                 self._totaler()
                 await self._gem()
             self.opdater()
@@ -2138,7 +2138,7 @@ class Madplan:
             return f"R:{vid}"
         return "S:" + v[2:].strip().lower()
 
-    def _fra_beholdning(self, navn: str) -> str | None:
+    def _fra_beholdning(self, navn: str, streng: bool = False) -> str | None:
         """Beholdningens vare, der passer til AI'ens 'H:navn' ("10 kg hakket oksekød" for "hakket oksekød"), i små bogstaver."""
         n = re.sub(r"\s+", " ", str(navn or "")).strip().lower()
         if not n:
@@ -2146,7 +2146,9 @@ class Madplan:
         varer = [v for v in (beholdning_vare(linje) for linje in self.regler.get("beholdning") or []) if v]
         # Aldrig et andet dyr: "hakket kylling" er ikke "hakket oksekød", selv om begge er hakket.
         varer = [v for v in varer if not (_dyr(v) and _dyr(n) and _dyr(v) != _dyr(n))]
-        for passer in (lambda v: v == n, lambda v: n in v or v in n, lambda v: soeg.ligner(_kerne(n), _kerne(v))):
+        # streng (en vare, AI'en ville købe): "hakket kylling" er jeres "hakket kyllingekød", men "kylling" alene er ikke
+        for passer in (lambda v: v == n, lambda v: v in n or n in v and (not streng or len(n.split()) > 1),
+                       lambda v: not streng and soeg.ligner(_kerne(n), _kerne(v))):
             if hit := next((v for v in varer if passer(v)), None):
                 return hit
         return None
@@ -2729,7 +2731,8 @@ class Madplan:
             # Gæster en enkelt dag: den dag har sit eget antal personer.
             # Dobbeltportion: der laves også til resterne næste dag.
             n_ret = 1 if kostplan else int(ret.get("personer") or n) * (2 if ret.get("dobbelt") else 1)
-            for ing in ret.get("ingredienser", []):
+            arbejde = list(ret.get("ingredienser", []))
+            for ing in arbejde:
                 try:
                     mgd = float(ing.get("pr_person") or 0) * n_ret
                     pakke = float(ing.get("pakke") or 0)
@@ -2737,22 +2740,31 @@ class Madplan:
                     mgd, pakke = 0.0, 0.0
                 enhed = ing.get("enhed", "")
                 v_ = str(ing.get("vare") or "")
+                if not ing.get("_rest") and not v_.startswith("H:") and not _basis(ing) \
+                        and (egen := self._fra_beholdning(str(ing.get("navn") or ""), streng=True)) and egen in har_hjemme:
+                    # Det har I hjemme (fx kyllingen, købt i en plan fra 1.28.2/1.28.3): det bruges først
+                    ing["vare"] = v_ = f"H:{egen}"
+                    ing.pop("pakke", None)
                 if v_.startswith("H:") and _dyr(v_[2:]) and _dyr(str(ing.get("navn") or "")) not in (None, _dyr(v_[2:])):
                     # En plan fra før 1.28.3: kylling talt som "hakket oksekød" - den rigtige vare eller købes
                     egen = self._fra_beholdning(str(ing.get("navn") or ""))
                     ing["vare"] = v_ = f"H:{egen}" if egen else f"S:{str(ing.get('navn') or '').strip().lower()}"
                     ing.pop("pakke", None)
+                mgd_h = mgd  # det, der tages fra jeres eget
                 if v_.startswith("H:") and (rest := har_hjemme.get(v_[2:])) and mgd:
                     brug = _i_enhed(mgd, enhed, rest[1])
-                    if brug is not None:
-                        if brug <= rest[0] + 1e-6:
-                            rest[0] -= brug
-                        else:
-                            # Mere end I har: den ret køber varen (købes, kommer på listen)
-                            ing["vare"] = f"S:{str(ing.get('navn') or v_[2:]).strip().lower()}"
-                            ing.pop("pakke", None)
+                    if brug and brug > rest[0] + 1e-6:
+                        # Mere end I har: resten af jeres eget bruges, og kun det, der mangler, kommer på listen
+                        mgd_h = mgd * max(0.0, rest[0]) / brug
+                        mangler = mgd - mgd_h
+                        arbejde.append({"navn": ing.get("navn"), "vare": f"S:{str(ing.get('navn') or v_[2:]).strip().lower()}",
+                                        "pr_person": mangler / n_ret, "enhed": enhed, "_rest": True})
+                        rest[0] = 0.0
+                    elif brug:
+                        rest[0] -= brug
                 vis = f"{round(mgd) if mgd >= 10 else round(mgd, 1):g} {enhed}".strip() if mgd else ""
-                linjer.append(f"{vis} {ing.get('navn', '')}".strip() if vis else f"{ing.get('navn', '')} (efter smag)")
+                if not ing.get("_rest"):  # resten, der købes, er ikke en ny linje i opskriften
+                    linjer.append(f"{vis} {ing.get('navn', '')}".strip() if vis else f"{ing.get('navn', '')} (efter smag)")
                 info = self._slaa_op(ing.get("vare"), start)
                 if (not info or str(ing.get("vare")).startswith("S:")) and not _basis(ing) \
                         and (eget := str(ing.get("navn") or "").strip()):
@@ -2799,8 +2811,8 @@ class Madplan:
                 if ing["vare"].startswith("H:"):
                     f["beholdning"] = True
                     f["basis"] = False
-                    if mgd and enhed:
-                        f.setdefault("brugt", {})[enhed] = f.get("brugt", {}).get(enhed, 0.0) + mgd
+                    if mgd_h and enhed:
+                        f.setdefault("brugt", {})[enhed] = f.get("brugt", {}).get(enhed, 0.0) + mgd_h
                     continue
                 f["reserve"] = f.get("reserve") or ing.get("reserve")
                 if not _basis(ing) and (pakke > 0 or ing.get("pakke_ukendt")):
