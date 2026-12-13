@@ -216,7 +216,7 @@ class Madplan:
             if e.get("kurv") and not e.get("koebt_tid"):
                 e["koebt_tid"] = time.time()  # købt før 1.24.1: de 2 timer regnes herfra
         self._ryd_koebte()  # købt for mere end 2 timer siden, mens HA var nede
-        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 6:
+        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 7:
             self.entry.async_create_background_task(self.hass, self._reparer_listen(), "madplan_reparer_listen")
         if any(e.get("kurv") and not e.get("skjult") for e in self.plan.get("ekstra") or []):
             self.entry.async_on_unload(async_call_later(self.hass, KOEBT_VAEK + 5, self._ryd_koebte_job))
@@ -244,7 +244,7 @@ class Madplan:
                                   for ing in ret.get("ingredienser") or [] if isinstance(ing, dict))
                     if i > idag and forkert or i == idag and self.ikke_paa_listen(ret):
                         ret.pop("udfoerlig", None)  # laves igen, når man beder om den - nu med det rigtige
-                self.plan["rettet"] = 6  # 6: 1.28.2, beholdningens mængde
+                self.plan["rettet"] = 7  # 6: 1.28.2, beholdningens mængde; 7: 1.28.3, kylling er ikke oksekød
                 self._totaler()
                 await self._gem()
             self.opdater()
@@ -2143,10 +2143,12 @@ class Madplan:
         n = re.sub(r"\s+", " ", str(navn or "")).strip().lower()
         if not n:
             return None
-        for linje in self.regler.get("beholdning") or []:
-            vare = beholdning_vare(linje)
-            if vare and (vare == n or soeg.ligner(n, vare) or n in vare or vare in n):
-                return vare
+        varer = [v for v in (beholdning_vare(linje) for linje in self.regler.get("beholdning") or []) if v]
+        # Aldrig et andet dyr: "hakket kylling" er ikke "hakket oksekød", selv om begge er hakket.
+        varer = [v for v in varer if not (_dyr(v) and _dyr(n) and _dyr(v) != _dyr(n))]
+        for passer in (lambda v: v == n, lambda v: n in v or v in n, lambda v: soeg.ligner(_kerne(n), _kerne(v))):
+            if hit := next((v for v in varer if passer(v)), None):
+                return hit
         return None
 
     def _find_varer(self, retter: list[dict], dato: datetime.date, personer: int | None = None) -> None:
@@ -2735,6 +2737,11 @@ class Madplan:
                     mgd, pakke = 0.0, 0.0
                 enhed = ing.get("enhed", "")
                 v_ = str(ing.get("vare") or "")
+                if v_.startswith("H:") and _dyr(v_[2:]) and _dyr(str(ing.get("navn") or "")) not in (None, _dyr(v_[2:])):
+                    # En plan fra før 1.28.3: kylling talt som "hakket oksekød" - den rigtige vare eller købes
+                    egen = self._fra_beholdning(str(ing.get("navn") or ""))
+                    ing["vare"] = v_ = f"H:{egen}" if egen else f"S:{str(ing.get('navn') or '').strip().lower()}"
+                    ing.pop("pakke", None)
                 if v_.startswith("H:") and (rest := har_hjemme.get(v_[2:])) and mgd:
                     brug = _i_enhed(mgd, enhed, rest[1])
                     if brug is not None:
@@ -3137,6 +3144,32 @@ def beholdning_vare(linje: Any) -> str:
     t = re.sub(r"^(?:ca\.?\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|l|dl|ml|stk\.?|pakker?|poser?|bakker?|dåser?)?\s+", "", t)
     t = re.sub(r"[,(]?\s*(?:ca\.?\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|l|dl|ml|stk\.?|pakker?|poser?|bakker?|dåser?)?\)?$", "", t)
     return t.strip(" ,")
+
+
+_DYR = (("kylling", "kylling"), ("høn", "kylling"), ("kalkun", "kalkun"), ("okse", "okse"), ("kalv", "okse"),
+        ("bøf", "okse"), ("svin", "gris"), ("gris", "gris"), ("flæsk", "gris"), ("bacon", "gris"), ("skinke", "gris"),
+        ("lam", "lam"), ("and", "and"), ("laks", "fisk"), ("torsk", "fisk"), ("fisk", "fisk"), ("rejer", "fisk"),
+        ("tun", "fisk"))
+
+
+def _kerne(navn: str) -> str:
+    """Varen uden ord som "hakket", "i tern", "frossen" - de siger ikke, hvad det er."""
+    ord_ = [o for o in str(navn).split() if o not in ("hakket", "hakkede", "i", "tern", "fersk", "friske", "frisk",
+                                                        "frossen", "frosne", "skiver", "strimler", "af", "med")]
+    return " ".join(ord_) or str(navn)
+
+
+_KORT = {"and": ("and", "ande", "andebryst", "andelår", "andesteg"), "tun": ("tun", "tunfisk"), "lam": ("lam", "lammekød",
+         "lammekølle", "lammeculotte", "lammekoteletter", "lammefars")}
+
+
+def _dyr(navn: str) -> str | None:
+    """Hvilket kød/fisk en vare er ("hakket kyllingekød" -> "kylling"), så beholdningen ikke blander dem."""
+    for o in re.findall(r"\w+", str(navn or "").lower()):
+        for stamme, dyr in _DYR:
+            if o.startswith(stamme) and (stamme not in _KORT or o in _KORT[stamme]):
+                return dyr
+    return None
 
 
 _ENHED = {"g": (1, "g"), "kg": (1000, "g"), "ml": (1, "ml"), "dl": (100, "ml"), "l": (1000, "ml"), "stk": (1, "stk"),

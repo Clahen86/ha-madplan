@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.28.3 – 2026-12-13
+
+- "What we have" no longer mixes up meats: minced chicken was counted as your minced beef (both "minced"), so the chicken never reached the shopping list. Your current plan is fixed once
+
 ## 1.28.2 – 2026-12-13
 
 - "What we have" now counts the amount: if you have 1 kg of chicken and the week uses more, the rest goes on the shopping list, and the plan is told not to use more than you have. Your current plan is recalculated once
