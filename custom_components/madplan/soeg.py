@@ -222,6 +222,7 @@ _STK_VAEGT = {
     "filet": 110, "fileter": 110, "frikadelle": 50, "frikadeller": 50, "hakkebøf": 125, "hakkebøffer": 125,
     "kotelet": 150, "koteletter": 150, "schnitzel": 150, "kyllingelår": 200, "kyllingeinderfilet": 40,
     "kyllingeinderfileter": 40, "baguette": 300, "flutes": 150, "pitabrød": 70, "naanbrød": 130,
+    "andelår": 210, "andebryst": 350, "lår": 200, "overlår": 120, "underlår": 100,
 }
 
 

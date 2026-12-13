@@ -89,3 +89,16 @@ async def test_koebt_kylling_bruger_eget_foerst(hass: HomeAssistant) -> None:
     assert h["beholdning"]["g"] == pytest.approx(1000)
     assert [v for v in m.plan["varer"] if v["key"] == "S:hakket kylling"]  # de manglende 1,4 kg
     assert m.plan["retter"][0]["ingredienser"][1]["vare"] != "H:hakket kyllingekød"  # "kylling" alene: ikke den hakkede
+
+
+async def test_andelaar_stk_mod_gram(hass: HomeAssistant) -> None:
+    """8 andelår, pakker á 425 g (2 lår): 4 pakker, ikke 1 pr. ret."""
+    m, _ = await lav_madplan(hass)
+    m.katalog, m.tilbud = {}, {"x": {"navn": "Confiterede andelår", "str": "425 g", "pris": 49}}
+    m.plan["tilbud"] = m.tilbud
+    ret = m.plan["retter"][0]
+    ret["personer"] = 8
+    ret["ingredienser"] = [{"navn": "Confiterede andelår", "vare": "T:x", "pr_person": 1, "enhed": "stk", "pakke_ukendt": True}]
+    m._beregn(ny=True)
+    [v] = [v for v in m.plan["varer"] if v["key"] == "T:x"]
+    assert v["antal"] == 4

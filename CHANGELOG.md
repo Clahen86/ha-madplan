@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.28.5 – 2026-12-13
+
+- Pieces against grams: 8 duck legs sold in 425 g packs (2 legs) now means 4 packs on the shopping list, not 1. Duck breast and chicken thighs and drumsticks are known too. Your current plan is fixed once
+
 ## 1.28.4 – 2026-12-13
 
 - "What we have" is used first: when the week needs more than you have, your own goes into the plan and only what's missing goes on the shopping list (1 kg at home and 2.4 kg in the plan = 1.4 kg to buy). Your current plan is updated once

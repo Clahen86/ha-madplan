@@ -216,7 +216,7 @@ class Madplan:
             if e.get("kurv") and not e.get("koebt_tid"):
                 e["koebt_tid"] = time.time()  # købt før 1.24.1: de 2 timer regnes herfra
         self._ryd_koebte()  # købt for mere end 2 timer siden, mens HA var nede
-        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 8:
+        if self.plan.get("retter") and self.plan.get("start") and self.plan.get("rettet", 0) < 9:
             self.entry.async_create_background_task(self.hass, self._reparer_listen(), "madplan_reparer_listen")
         if any(e.get("kurv") and not e.get("skjult") for e in self.plan.get("ekstra") or []):
             self.entry.async_on_unload(async_call_later(self.hass, KOEBT_VAEK + 5, self._ryd_koebte_job))
@@ -244,7 +244,7 @@ class Madplan:
                                   for ing in ret.get("ingredienser") or [] if isinstance(ing, dict))
                     if i > idag and forkert or i == idag and self.ikke_paa_listen(ret):
                         ret.pop("udfoerlig", None)  # laves igen, når man beder om den - nu med det rigtige
-                self.plan["rettet"] = 8  # 6: 1.28.2, beholdningens mængde; 7: 1.28.3, kylling er ikke oksekød; 8: 1.28.4, eget først
+                self.plan["rettet"] = 9  # 6: 1.28.2, beholdningens mængde; 7: 1.28.3, kylling er ikke oksekød; 8: 1.28.4, eget først; 9: 1.28.5, stk mod gram
                 self._totaler()
                 await self._gem()
             self.opdater()
@@ -2750,6 +2750,13 @@ class Madplan:
                     egen = self._fra_beholdning(str(ing.get("navn") or ""))
                     ing["vare"] = v_ = f"H:{egen}" if egen else f"S:{str(ing.get('navn') or '').strip().lower()}"
                     ing.pop("pakke", None)
+                if ing.get("pakke_ukendt") and enhed == "stk" and (vaegt := soeg.stk_vaegt(str(ing.get("navn") or ""))) \
+                        and v_[1:2] == ":" and (vare_ := ({"T": self.plan.get("tilbud") or self.tilbud, "R": self.katalog,
+                                                           "N": self.salling}.get(v_[:1]) or {}).get(v_[2:])) \
+                        and (s_ := soeg.stoerrelse(vare_.get("str", ""))) and s_[1] == "g":
+                    # Stk i opskriften, gram i butikken (8 andelår, pakker á 425 g): så mange stk pr. pakke, ikke 1 pr. ret
+                    ing["pakke"], pakke = round(s_[0] / vaegt, 1), round(s_[0] / vaegt, 1)
+                    ing.pop("pakke_ukendt")
                 mgd_h = mgd  # det, der tages fra jeres eget
                 if v_.startswith("H:") and (rest := har_hjemme.get(v_[2:])) and mgd:
                     brug = _i_enhed(mgd, enhed, rest[1])
