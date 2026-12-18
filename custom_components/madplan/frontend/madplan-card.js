@@ -1,3 +1,27 @@
+// "Free - Support": one quiet line with a small Ko-fi pill, the same in each of Clahen86's apps (keep the copies alike).
+// <clahen86-kofi name="Update Guard" lang="da"> - never a pop-up or a notification.
+const KOFI = { da: ["{n} er gratis", "Støt"], en: ["{n} is free", "Support"], de: ["{n} ist kostenlos", "Unterstützen"],
+  fr: ["{n} est gratuit", "Soutenir"], nl: ["{n} is gratis", "Steun"], sv: ["{n} är gratis", "Stöd"], nb: ["{n} er gratis", "Støtt"],
+  pl: ["{n} jest darmowy", "Wesprzyj"], it: ["{n} è gratuito", "Sostieni"] };
+if (!customElements.get("clahen86-kofi")) {
+  customElements.define("clahen86-kofi", class extends HTMLElement {
+    static get observedAttributes() { return ["name", "lang"]; }
+    connectedCallback() { this.render(); }
+    attributeChangedCallback() { this.render(); }
+    render() {
+      const l = String(this.getAttribute("lang") || document.documentElement.lang || navigator.language || "en").slice(0, 2).toLowerCase();
+      const [t, b] = KOFI[l] || KOFI.en, n = this.getAttribute("name") || "";
+      const e = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+      this.shadowRoot.innerHTML = `<style>
+        :host{display:flex;justify-content:center;align-items:center;gap:10px;margin:14px 0 4px;font-size:12.5px;color:var(--secondary-text-color,var(--muted,#888))}
+        a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--divider-color,var(--line2,rgba(127,127,127,.35)));
+          color:var(--primary-text-color,var(--text,inherit));text-decoration:none;font-weight:600;transition:border-color .2s,transform .2s}
+        a:hover{border-color:var(--primary-color,var(--accent,#03a9f4));transform:translateY(-1px)}svg{color:#ff6b8a}</style>
+        <span>${e(n ? t.replace("{n}", n) : t.replace("{n} ", ""))}</span><a href="https://ko-fi.com/clahen86" target="_blank" rel="noopener"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 5 6.4 5c2 0 3.3 1 4.1 2.3h3C14.3 6 15.6 5 17.6 5 21 5 23.1 8.4 21.6 11.8 19.5 16.4 12 21 12 21z"/></svg>${e(b)}</a>`;
+    }
+  });
+}
 /* Madplan-kort: ugens retter, opskrifter og indkøbsliste – for én eller flere butikker. */
 
 const DAGE = ["Søndag", "Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag"];
@@ -2185,7 +2209,7 @@ class MadplanPanel extends MadplanCard {
         <div class="behov-form"><input name="app_navn" autocomplete="off" maxlength="40" placeholder="${this._appRolle === "voksen" ? "Navn, fx Mor eller Far" : "Navn, fx Køkkenet eller Silas"}" value="${esc(this._inputs.app_navn || "")}">
           <button class="plusknap" data-h="appny" aria-label="Lav link"><ha-icon icon="mdi:plus"></ha-icon></button></div>
         <small class="phjaelp">Sådan bliver det en app: Åbn linket på telefonen og tryk »Installer«. På iPhone: tryk på Del og vælg »Føj til hjemmeskærm«.</small>
-      </section>`;
+      </section><clahen86-kofi name="Madplan" lang="${esc(String(this._hass.language || "da").slice(0, 2))}"></clahen86-kofi>`;
   }
 
   _appLinks(aendring = {}) {

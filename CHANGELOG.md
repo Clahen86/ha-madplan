@@ -6,6 +6,9 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.28.6 – 2026-12-18
+- Bugfix
+
 ## 1.28.5 – 2026-12-13
 
 - Pieces against grams: 8 duck legs sold in 425 g packs (2 legs) now means 4 packs on the shopping list, not 1. Duck breast and chicken thighs and drumsticks are known too. Your current plan is fixed once
