@@ -58,6 +58,18 @@ def _kostplan_heltal(minimum: int, maximum: int) -> Callable[[int], int]:
     return valider
 
 
+MADPAKKE_SKEMA = vol.Schema({
+    vol.Optional("til", default=False): cv.boolean,
+    vol.Optional("personer", default=[]): vol.All([{
+        vol.Required("navn"): vol.All(str, str.strip, vol.Length(min=1, max=30)),
+        vol.Optional("type", default="barn"): vol.In(["barn", "voksen"]),
+    }], vol.Length(max=6)),
+    vol.Optional("dage", default=[0, 1, 2, 3, 4]): vol.All([vol.All(vol.Coerce(int), vol.Range(min=0, max=6))], vol.Length(max=7)),
+    vol.Optional("stil", default="blandet"): vol.In(["blandet", "rugbroed", "wraps", "salat"]),
+    vol.Optional("noeddefri", default=False): cv.boolean,
+    vol.Optional("rester", default=False): cv.boolean,
+    vol.Optional("besked", default=True): cv.boolean,
+})
 KOSTPLAN_SKEMA = vol.All(
     [{
         vol.Required("navn"): vol.All(str, str.strip, vol.Length(min=1, max=30)),
@@ -71,6 +83,8 @@ REGLER_SKEMA = vol.Schema(
     {
         vol.Optional("entity_id"): cv.entity_id,
         vol.Optional("kostplan"): KOSTPLAN_SKEMA,
+        vol.Optional("madpakker"): MADPAKKE_SKEMA,
+        vol.Optional("toe_op"): cv.boolean,
         vol.Optional("budget"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=10000))),
         vol.Optional("oeko"): cv.boolean,
         vol.Optional("madspild"): cv.boolean,
@@ -355,14 +369,20 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def gem_regler(call: ServiceCall) -> None:
         madplaner = _alle(call)
         foer = madplaner[0].regler.get("kostplan", [])
+        foer_mp = madplaner[0].regler.get("madpakker")
         await madplaner[0].async_gem_regler({k: v for k, v in call.data.items() if k != "entity_id"})
         for m in madplaner:
             m.opdater()
             if "kostplan" in call.data and m.regler.get("kostplan", []) != foer and m.plan.get("retter"):
                 m.entry.async_create_background_task(hass, m.async_kostplan(), "madplan_kostplan")
+            if "madpakker" in call.data and m.regler.get("madpakker") != foer_mp and m.plan.get("retter"):
+                m.entry.async_create_background_task(hass, m.async_madpakker(), "madplan_madpakker")
 
     async def lav_kostplan(call: ServiceCall) -> None:
         await _madplaner(call)[0].async_kostplan(igen=True)
+
+    async def lav_madpakker(call: ServiceCall) -> None:
+        await _madplaner(call)[0].async_madpakker(igen=True)
 
     async def gem_min_ret(call: ServiceCall) -> ServiceResponse:
         madplaner = _alle(call)
@@ -473,6 +493,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     hass.services.async_register(DOMAIN, "tilfoej_behov", tilfoej_behov, schema=NYE_BEHOV_SKEMA)
     hass.services.async_register(DOMAIN, "lav_kostplan", lav_kostplan, schema=SKEMA)
+    hass.services.async_register(DOMAIN, "lav_madpakker", lav_madpakker, schema=SKEMA)
     hass.services.async_register(DOMAIN, "gem_regler", gem_regler, schema=REGLER_SKEMA)
     hass.services.async_register(DOMAIN, "marker", marker, schema=MARKER_SKEMA)
     hass.services.async_register(DOMAIN, "en_ret", en_ret, schema=EN_RET_SKEMA)
@@ -566,6 +587,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadplanConfigEntry) -> b
             entry.async_create_background_task(hass, madplan.async_ny_plan(), "madplan_sondag")
 
     entry.async_on_unload(async_track_time_change(hass, _automatisk, hour=[7, 10], minute=0, second=0))
+
+    @callback
+    def _aften(_now) -> None:
+        # Kl. 18: tø op til i morgen (fra fryseren) og morgendagens madpakker - hver kun når den er slået til.
+        entry.async_create_background_task(hass, madplan.async_aftenbesked(), "madplan_aften")
+
+    entry.async_on_unload(async_track_time_change(hass, _aften, hour=18, minute=0, second=0))
 
     @callback
     def _madspild(_now) -> None:

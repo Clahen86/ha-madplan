@@ -101,6 +101,14 @@ lav_kostplan:
           integration: madplan
           domain: sensor
 
+lav_madpakker:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: madplan
+          domain: sensor
+
 gem_regler:
   fields:
     kostplan:

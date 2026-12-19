@@ -750,6 +750,10 @@
           "description": "Den madplan, handlingen gælder. Kan udelades, hvis der kun er én butik."
         }
       }
+    },
+    "lav_madpakker": {
+      "name": "Make the packed lunches again",
+      "description": "Makes this week's packed lunch plan again (when packed lunches are on)."
     }
   }
 }

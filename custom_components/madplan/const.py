@@ -47,6 +47,11 @@ STANDARD_REGLER = {
     "kcal": None,
     "kostplan": [],
     "protein": None,  # mindst så mange gram
+    # Besked aftenen før, når morgendagens ret bruger kød eller fisk fra fryseren ("Det har vi") - til/fra.
+    "toe_op": False,
+    # Madpakker (til/fra): en ugeplan med frokost til de valgte personer, adskilt fra aftensmaden.
+    "madpakker": {"til": False, "personer": [], "dage": [0, 1, 2, 3, 4], "stil": "blandet", "noeddefri": False,
+                  "rester": False, "besked": True},
 }
 
 # Butik -> (navn, eTilbudsavis/Tjek dealer-id). Kun REMA har et åbent katalog med normalpriser;

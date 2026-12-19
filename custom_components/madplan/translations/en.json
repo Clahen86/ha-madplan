@@ -754,6 +754,10 @@
           "description": "The meal plan the action is for. Can be left out when there is only one store."
         }
       }
+    },
+    "lav_madpakker": {
+      "name": "Make the packed lunches again",
+      "description": "Makes this week's packed lunch plan again (when packed lunches are on)."
     }
   }
 }

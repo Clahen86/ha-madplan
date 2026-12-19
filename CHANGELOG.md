@@ -6,6 +6,12 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.29.0 – 2026-12-19
+- Packed lunches (on/off under Rules): a lunch plan for the week for the people you choose – child or adult, which days, style, nut-free and leftovers. Made separately from dinner, on the shopping list marked "Madpakke", with a message at 18:00 about tomorrow's lunches
+- Thaw reminder (on/off): a message at 18:00 when tomorrow's dinner uses meat or fish from the freezer
+- The shopping list follows the store: fruit and vegetables, bread, meat, dairy, groceries and frozen last
+- The small "Support" line is now at the bottom of the week (admins only)
+
 ## 1.28.6 – 2026-12-18
 - Bugfix
 

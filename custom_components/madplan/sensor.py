@@ -107,6 +107,8 @@ class MadplanSensor(MadplanEntity, SensorEntity):
             "regler": self.madplan.regler,
             "kostplan_status": "Laver kostplan …" if self.madplan.kostplan_optaget else p.get("kostplan_status"),
             "kostplan_optaget": self.madplan.kostplan_optaget,
+            "madpakker_status": "Laver madpakker …" if self.madplan.madpakker_optaget else p.get("madpakker_status"),
+            "madpakker_optaget": self.madplan.madpakker_optaget,
             # Profiler: kortet viser kun den profil, den indloggede bruger hører til ("" = hovedprofilen).
             "profil": self.madplan.profil,
             "butik_noegle": self.madplan.butik,
@@ -220,6 +222,7 @@ class MadplanDagSensor(MadplanEntity, SensorEntity):
             "kcal": _tal(r.get("kcal")),
             "protein": _tal(r.get("protein")),
             "kostplan": self.madplan.kostplan_dag(self._i, r),
+            "madpakker": self.madplan.madpakke_dag(self._i),
             "billede": r.get("_billede"),
             "ingredienser": r.get("_linjer", []),
             "trin": r.get("trin", []),

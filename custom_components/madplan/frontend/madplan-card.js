@@ -31,11 +31,11 @@ const KORT = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 const APP_TILLADT = new Set(["butik", "dag", "aabn", "side", "forrige", "naeste", "fane", "hjemme", "koebt", "vare", "husknap", "udfskift", "print"]);
 const APP_SIDER = ["uge", "ret", "indkob"];
 // Et voksen-link må også styre ugens plan og bruge "Én ret" (serveren tjekker hvert kald).
-const STYR_TILLADT = new Set(["ny", "kostplanigen", "rester", "flytvis", "flyt", "handler", "fridag", "plus", "minus", "byt", "udfoerlig", "fjern", "send", "sendrema",
+const STYR_TILLADT = new Set(["ny", "kostplanigen", "madpakkerigen", "rester", "flytvis", "flyt", "handler", "fridag", "plus", "minus", "byt", "udfoerlig", "fjern", "send", "sendrema",
   "dpers", "dagmail", "toemkurv", "eplus", "eminus", "fjernbehov", "kladdefjern", "findbehov", "findpriser", "hveruge",
   "harfjern", "enpers", "findret", "envaelg", "enslet", "enmail", "enliste", "enrema", "enbyt", "enudf", "engem", "enantal"]);
 const STYR_SIDER = [...APP_SIDER, "enret"];
-const PROFIL_TILLADT = new Set(["autoplan", "kostplanfjern", "ekstrabutik", "rstep", "rvalg", "rtoggle", "rfjern",
+const PROFIL_TILLADT = new Set(["autoplan", "kostplanfjern", "mptoggle", "mpfjern", "mpdag", "mpstil", "ekstrabutik", "rstep", "rvalg", "rtoggle", "rfjern",
   "gemmin", "maktiv", "mdage", "mport", "mslet", "maaben", "profilbutikfjern"]);
 const PROFIL_SIDER = [...STYR_SIDER, "regler"];
 const undtagen = (h) => [...h].map((x) => `:not([data-h="${x}"])`).join("");
@@ -650,6 +650,28 @@ class MadplanCard extends HTMLElement {
         this._inputs.behov = "";
         break;
       }
+      case "madpakkerigen":
+        this._kald("madplan", "lav_madpakker", { entity_id: plan }).catch((e) => this._besked(e.message));
+        break;
+      case "mptoggle": {
+        const mp = (a.regler || {}).madpakker || {};
+        const felt = el.dataset.felt;
+        this._gemMadpakker({ [felt]: !(felt === "besked" ? mp.besked !== false : mp[felt]) });
+        break;
+      }
+      case "mpfjern":
+        this._gemMadpakker({ personer: ((a.regler || {}).madpakker?.personer || []).filter((_, i) => i !== Number(el.dataset.i)) });
+        break;
+      case "mpdag": {
+        const d = new Set((a.regler || {}).madpakker?.dage ?? [0, 1, 2, 3, 4]);
+        const i = Number(el.dataset.i);
+        d.has(i) ? d.delete(i) : d.add(i);
+        this._gemMadpakker({ dage: [...d].sort() });
+        break;
+      }
+      case "mpstil":
+        this._gemMadpakker({ stil: el.dataset.v });
+        break;
       case "kostplanigen":
         this._kald("madplan", "lav_kostplan", { entity_id: plan }).catch((e) => this._besked(e.message));
         break;
@@ -702,6 +724,11 @@ class MadplanCard extends HTMLElement {
       this._har = this._har || [];
       if (tekst && !this._har.some((k) => k.toLowerCase() === tekst.toLowerCase())) this._har.push(tekst);
       this._inputs.har = "";
+    } else if (form.dataset.form === "mpperson" && (!this._app || this._profilStyr)) {
+      const navn = String(new FormData(form).get("mp_navn") || "").trim().slice(0, 30);
+      const type = String(new FormData(form).get("mp_type") || "barn");
+      if (navn) this._gemMadpakker({ personer: [...((r.madpakker || {}).personer || []), { navn, type }] });
+      this._inputs.mp_navn = "";
     } else if (form.dataset.form === "kostplan" && (!this._app || this._profilStyr)) {
       const i = Number(form.dataset.i);
       const data = new FormData(form);
@@ -1130,6 +1157,57 @@ class MadplanCard extends HTMLElement {
     </section>`).join("") + this._kostplanStatus(this._hass.states[this._valgt]?.attributes || {});
   }
 
+  _madpakkeDag(a) {
+    const pakker = a.madpakker || [];
+    const top = this._hass.states[this._valgt]?.attributes || {};
+    if (!pakker.length) return "";
+    return `<section class="detalje kostplan">
+      <div class="overskrift">🥪 Madpakker</div>
+      ${pakker.map((p) => `<div class="kostplan-maaltid"><b>${esc(p.navn)} · ${esc(p.madpakke.navn)}</b>
+        ${p.madpakke.kort ? `<small>${esc(p.madpakke.kort)}</small>` : ""}
+        <small>${(p.madpakke._linjer || []).map(esc).join(" · ")}</small></div>`).join("")}
+      ${this._madpakkeStatus(top)}
+    </section>`;
+  }
+
+  _madpakkeStatus(a) {
+    if (!a.regler?.madpakker?.til || !a.periode) return "";
+    const knap = (!this._app || this._styr) && !a.madpakker_optaget
+      ? this._knap("madpakkerigen", "Lav madpakker igen", "mdi:refresh", "graa lille") : "";
+    return a.madpakker_status || knap
+      ? `<div class="kostplan-status">${a.madpakker_status ? `<span role="status">${esc(a.madpakker_status)}</span>` : ""}${knap}</div>` : "";
+  }
+
+  _madpakkeRegler(a) {
+    if (this._app && !this._profilStyr) return "";
+    const mp = { til: false, personer: [], dage: [0, 1, 2, 3, 4], stil: "blandet", noeddefri: false, rester: false, besked: true, ...(a.regler?.madpakker || {}) };
+    const kontakt = (felt, label) => `<button class="kontakt ${mp[felt] ? "til" : ""}" data-h="mptoggle" data-felt="${felt}" role="switch" aria-checked="${mp[felt] ? "true" : "false"}" aria-label="${label}"><span></span></button>`;
+    const UGE = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
+    const stile = [["blandet", "Blandet"], ["rugbroed", "Rugbrød"], ["wraps", "Wraps"], ["salat", "Salat"]];
+    return `<section class="rkort">
+      <div class="rtitel"><span class="rikon"><ha-icon icon="mdi:food-takeout-box-outline"></ha-icon></span>
+        <span><b>Madpakker</b><small>En ugeplan med frokost – for sig, uden at ændre aftensmaden. Varerne kommer på indkøbslisten.</small></span>${kontakt("til", "Madpakker")}</div>
+      ${mp.til ? `
+        ${mp.personer.map((p, i) => `<div class="rlinje"><span class="rnavn2"><b>${esc(p.navn)}</b><small>${p.type === "voksen" ? "Voksen" : "Barn"}</small></span>
+          <button class="ikonknap" data-h="mpfjern" data-i="${i}" aria-label="Fjern"><ha-icon icon="mdi:close"></ha-icon></button></div>`).join("")}
+        ${mp.personer.length < 6 ? `<form class="behov-form" data-form="mpperson"><input name="mp_navn" autocomplete="off" maxlength="30" placeholder="Navn, fx Silas" value="${esc(this._inputs.mp_navn || "")}">
+          <select name="mp_type"><option value="barn">Barn</option><option value="voksen">Voksen</option></select>
+          <button type="submit" class="plusknap" aria-label="Tilføj"><ha-icon icon="mdi:plus"></ha-icon></button></form>` : ""}
+        <div class="chips">${UGE.map((d, i) => `<button class="rchip ${mp.dage.includes(i) ? "valgt" : ""}" data-h="mpdag" data-i="${i}">${d}</button>`).join("")}</div>
+        <div class="handler">${stile.map(([v, t]) => `<button class="${mp.stil === v ? "valgt" : ""}" data-h="mpstil" data-v="${v}">${t}</button>`).join("")}</div>
+        <div class="rlinje"><span class="rnavn2"><b>Nøddefri</b><small>Mange skoler og institutioner kræver det</small></span>${kontakt("noeddefri", "Nøddefri")}</div>
+        <div class="rlinje"><span class="rnavn2"><b>Brug rester</b><small>Lidt af aftensmaden dagen før, fx kylling i en wrap</small></span>${kontakt("rester", "Brug rester")}</div>
+        <div class="rlinje"><span class="rnavn2"><b>Besked om aftenen</b><small>Kl. 18: hvad der skal i morgendagens madpakker</small></span>${kontakt("besked", "Besked om aftenen")}</div>
+        ${this._madpakkeStatus(a)}` : ""}
+    </section>`;
+  }
+
+  _gemMadpakker(aendring) {
+    const a = this._hass.states[this._valgt]?.attributes || {};
+    const mp = { til: false, personer: [], dage: [0, 1, 2, 3, 4], stil: "blandet", noeddefri: false, rester: false, besked: true, ...(a.regler?.madpakker || {}), ...aendring };
+    this._kald("madplan", "gem_regler", { entity_id: this._valgt, madpakker: mp }).catch((e) => this._besked(e.message));
+  }
+
   _kostplanRegler(a) {
     if (this._app && !this._profilStyr) return "";
     const liste = a.regler?.kostplan || [];
@@ -1164,7 +1242,7 @@ class MadplanCard extends HTMLElement {
           a.forbi ? "Planen blev lavet senere på ugen. Tryk &quot;Byt ret&quot;, hvis I vil have en ret alligevel." : "Tryk &quot;Byt ret&quot; for at få en ret igen."
         }</small></div>
         <div class="knapper">${this._knap("byt", "Byt ret", "mdi:swap-horizontal", "", dag)}</div>
-      </div>${this._kostplanDag(a)}`;
+      </div>${this._kostplanDag(a)}${this._madpakkeDag(a)}`;
     }
     const ing = `<ul class="ing">${(a.ingredienser || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
     const trin = this._trin(a, dag);
@@ -1196,7 +1274,7 @@ class MadplanCard extends HTMLElement {
           ${this._knap("print", "Print", "mdi:printer-outline", "graa", dag)}
         </div>${this._flytValg(a, dag)}
       </div>
-    </div>${this._kostplanDag(a)}`;
+    </div>${this._kostplanDag(a)}${this._madpakkeDag(a)}`;
   }
 
   /** "kurv" = lagt i kurven, "hjemme" = har det hjemme, "" = skal købes. Afkrydset i to-do-listen er en af de to første. */
@@ -1309,7 +1387,8 @@ class MadplanCard extends HTMLElement {
     const t = this._tilstand(v);
     const tilbud = v.summary.startsWith("🏷️");
     const kostplan = liste === "varer" && v.summary.endsWith(" · Kostplan");
-    const tekst = kostplan ? v.summary.slice(0, -" · Kostplan".length) : v.summary;
+    const madpakke = liste === "varer" && v.summary.endsWith(" · Madpakke");
+    const tekst = kostplan ? v.summary.slice(0, -" · Kostplan".length) : madpakke ? v.summary.slice(0, -" · Madpakke".length) : v.summary;
     // "2 × REMA 1000 Hakket oksekød (400 g)" -> antal, navn og størrelse hver for sig, så navnet får plads.
     const [, antal, raa, str] = /^(?:(\d+) × )?(.*?)(?: \(([^()]*)\))?$/.exec(tekst.replace(/^🏷️\s*/, ""));
     // Et tilbud på flere ting: "Kikærter, bønner eller tomater → tomater" - hvilken der skal tages, som eget mærke.
@@ -1350,7 +1429,7 @@ class MadplanCard extends HTMLElement {
       <span class="tjek">${t === "kurv" ? '<ha-icon icon="mdi:check"></ha-icon>' : t === "hjemme" ? '<ha-icon icon="mdi:home"></ha-icon>' : ""}</span>
       <span class="vtekst"><span class="vnavn">${esc(navn)}</span>
         ${tagVariant ? `<span class="vmeta"><span class="tag tagvalg"><ha-icon icon="mdi:hand-pointing-right"></ha-icon>Tag: ${esc(tagVariant)}</span></span>` : ""}
-        ${meta || tilbud || butik || kostplan ? `<span class="vmeta">${meta}${tilbud && !md ? `<span class="tag">Tilbud</span>` : ""}${kostplan ? `<span class="butiktag">Kostplan</span>` : ""}</span>` : ""}
+        ${meta || tilbud || butik || kostplan || madpakke ? `<span class="vmeta">${meta}${tilbud && !md ? `<span class="tag">Tilbud</span>` : ""}${kostplan ? `<span class="butiktag">Kostplan</span>` : ""}${madpakke ? `<span class="butiktag">Madpakke</span>` : ""}</span>` : ""}
         ${mdTekst || brugTekst ? `<span class="vmeta mdmeta">${mdTekst}${brugTekst}</span>` : ""}</span>
       <span class="vhoejre"><span class="vpris">${esc(pris)}</span>
         ${liste === "ekstra" && t !== "hjemme" ? this._antalKnapper(v) : ""}${liste === "ekstra" ? this._hverUgeKnap(v, pa) : ""}</span>
@@ -1907,7 +1986,7 @@ class MadplanPanel extends MadplanCard {
         ${this._hass.states[this._valgt]?.attributes.har_mail ? this._knap("dagmail", "Send på mail", "mdi:email-outline", "graa", i + 1) : ""}
         ${this._knap("print", "Print", "mdi:printer-outline", "graa", i + 1)}
       </div>${this._flytValg(a, i + 1)}
-    </article>${this._kostplanDag(a)}`;
+    </article>${this._kostplanDag(a)}${this._madpakkeDag(a)}`;
   }
 
   /** Mine retter: familiens egne opskrifter. Fælles for alle butikker; hver kan slås til og fra. */
@@ -2076,6 +2155,7 @@ class MadplanPanel extends MadplanCard {
     return `<div class="rintro"><ha-icon icon="mdi:information-outline"></ha-icon>Reglerne gælder alle butikker. Når du ændrer dagsmålene, opdateres kostplanen for den eksisterende uge.</div>
       ${this._profilStyr ? `<section class="rkort">${this._dageValg(a)}</section>` : ""}
       ${this._kostplanRegler(a)}
+      ${this._madpakkeRegler(a)}
       <section class="rkort">
         <div class="rtitel"><span class="rikon"><ha-icon icon="mdi:wallet-outline"></ha-icon></span><span><b>Budget</b><small>Hele ugens aftensmad</small></span></div>
         <label class="budget"><input name="r_budget" type="number" inputmode="numeric" min="0" step="50" placeholder="Intet budget"
@@ -2112,6 +2192,8 @@ class MadplanPanel extends MadplanCard {
             : 'Kun Netto, føtex og Bilka. Kræver gratis Salling-nøgle – se <a href="https://github.com/Clahen86/ha-madplan/blob/main/docs/guide-salling.md" target="_blank" rel="noopener">guiden</a>'
         }</small></span>
           <button class="kontakt ${r.madspild ? "til" : ""}" data-h="rtoggle" data-felt="madspild" role="switch" aria-checked="${r.madspild ? "true" : "false"}" aria-label="Madspild" ${a.kan_madspild || this._profilStyr ? "" : "disabled"}><span></span></button></div>
+        <div class="rlinje"><span class="rikon blaa"><ha-icon icon="mdi:snowflake-melt"></ha-icon></span><span class="rnavn2"><b>Tø op-påmindelse</b><small>Kl. 18: besked når morgendagens ret bruger kød eller fisk fra fryseren (Det har vi)</small></span>
+          <button class="kontakt ${r.toe_op ? "til" : ""}" data-h="rtoggle" data-felt="toe_op" role="switch" aria-checked="${r.toe_op ? "true" : "false"}" aria-label="Tø op-påmindelse"><span></span></button></div>
       </section>
       ${liste("allergier", "mdi:alert-octagon-outline", "Allergier", "Må aldrig indgå. Madplan fanger de fleste varer, men tjek altid varedeklarationen ved alvorlig allergi.", "Fx gluten, laktose, nødder", "roed")}
       ${liste("undgaa", "mdi:thumb-down-outline", "Undgå", "Det vil I ikke have", "Fx svampe eller lever")}
@@ -2209,7 +2291,7 @@ class MadplanPanel extends MadplanCard {
         <div class="behov-form"><input name="app_navn" autocomplete="off" maxlength="40" placeholder="${this._appRolle === "voksen" ? "Navn, fx Mor eller Far" : "Navn, fx Køkkenet eller Silas"}" value="${esc(this._inputs.app_navn || "")}">
           <button class="plusknap" data-h="appny" aria-label="Lav link"><ha-icon icon="mdi:plus"></ha-icon></button></div>
         <small class="phjaelp">Sådan bliver det en app: Åbn linket på telefonen og tryk »Installer«. På iPhone: tryk på Del og vælg »Føj til hjemmeskærm«.</small>
-      </section><clahen86-kofi name="Madplan" lang="${esc(String(this._hass.language || "da").slice(0, 2))}"></clahen86-kofi>`;
+      </section>`;
   }
 
   _appLinks(aendring = {}) {
@@ -2452,7 +2534,9 @@ class MadplanPanel extends MadplanCard {
       } else if (this._side === "enret") {
         krop = this._enRetSide(a, n);
       } else {
-        krop = this._ugeSide(s, n, dage);
+        // Nederst på ugen: den lille "gratis – støt"-linje (kun administratorer, ikke i appen uden login)
+        krop = this._ugeSide(s, n, dage) + (this._hass.user?.is_admin && !this._app
+          ? `<clahen86-kofi name="Madplan" lang="${esc(String(this._hass.language || "da").slice(0, 2))}"></clahen86-kofi>` : "");
       }
     }
     const mangler = [...this._varer, ...this._ekstra].filter((v) => v.status !== "completed").length;

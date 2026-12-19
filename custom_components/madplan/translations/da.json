@@ -754,6 +754,10 @@
           "description": "Den madplan, handlingen gælder. Kan udelades, hvis der kun er én butik."
         }
       }
+    },
+    "lav_madpakker": {
+      "name": "Lav madpakker igen",
+      "description": "Laver ugens madpakkeplan igen (når madpakker er slået til)."
     }
   }
 }
