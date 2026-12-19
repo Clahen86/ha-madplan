@@ -98,3 +98,36 @@ def test_butikkens_raekkefoelge() -> None:
     navne = ["Frosne ærter", "Mælk", "Hakkede tomater", "Kyllingebryst", "Rugbrød", "Agurk", "Melon"]
     assert sorted(navne, key=raekkefoelge) == ["Agurk", "Melon", "Rugbrød", "Kyllingebryst", "Mælk", "Hakkede tomater", "Frosne ærter"]
     assert kategori("Is") == "frost" and kategori("Jasminris") == "kolonial"
+
+
+async def test_vil_ikke_have_laver_kun_hans_om(hass) -> None:
+    from custom_components.madplan.const import CONF_AI_ENTITY
+
+    m, _ = await lav_madplan(hass)
+    hass.config_entries.async_update_entry(m.entry, options={CONF_AI_ENTITY: "ai_task.test"})
+    silas = {"navn": "Silas", "type": "barn", "stil": "wraps", "undgaa": ["leverpostej"]}
+    lilly = {"navn": "Lilly", "type": "barn"}
+    await m.async_gem_regler({"madpakker": {"til": True, "personer": [silas, lilly], "dage": [0, 1, 2, 3, 4, 5, 6]}})
+    m.tilbud = TILBUD
+    dage = m._madpakke_dage()
+    lever = [{"navn": "Leverpostej", "pr_person": 30, "enhed": "g", "vare": "S:Leverpostej"}]
+    foerste = {"madpakker": [{"id": 1, "navn": "Leverpostejmad", "kort": "rugbrød", "ingredienser": lever}],
+               "dage": [{"dag": i + 1, "person": p, "madpakke": 1} for i in dage for p in (1, 2)]}
+    ny = {"madpakker": [{"id": 9, "navn": "Wrap med kylling", "kort": "wrap",
+                         "ingredienser": [{"navn": "Tortilla", "pr_person": 1, "enhed": "stk", "vare": "S:Tortilla"}]}],
+          "dage": [{"dag": i + 1, "person": 1, "madpakke": 9} for i in dage]}
+    kald = []
+
+    async def ai(_ai, opgave, prompt):
+        kald.append(opgave)
+        if opgave == "Madpakker uge":
+            assert "leverpostej" in prompt and "wraps og sandwich" in prompt
+            return foerste
+        assert "Silas" in prompt and "Lilly" not in prompt
+        return ny
+
+    with patch.object(m, "_ai_kald", side_effect=ai), patch.object(m, "_hent_data", AsyncMock()):
+        await m.async_madpakker(igen=True)
+    assert kald == ["Madpakker uge", "Madpakker ret"]
+    dag = m.madpakke_dag(0)
+    assert {p["navn"]: p["madpakke"]["navn"] for p in dag} == {"Silas": "Wrap med kylling", "Lilly": "Leverpostejmad"}

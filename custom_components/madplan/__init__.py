@@ -63,6 +63,9 @@ MADPAKKE_SKEMA = vol.Schema({
     vol.Optional("personer", default=[]): vol.All([{
         vol.Required("navn"): vol.All(str, str.strip, vol.Length(min=1, max=30)),
         vol.Optional("type", default="barn"): vol.In(["barn", "voksen"]),
+        # Personens egen stil ("" = som alle) og det, personen ikke vil have (fx leverpostej)
+        vol.Optional("stil", default=""): vol.In(["", "blandet", "rugbroed", "wraps", "salat"]),
+        vol.Optional("undgaa", default=[]): vol.All([vol.All(str, str.strip, vol.Length(min=1, max=40))], vol.Length(max=10)),
     }], vol.Length(max=6)),
     vol.Optional("dage", default=[0, 1, 2, 3, 4]): vol.All([vol.All(vol.Coerce(int), vol.Range(min=0, max=6))], vol.Length(max=7)),
     vol.Optional("stil", default="blandet"): vol.In(["blandet", "rugbroed", "wraps", "salat"]),

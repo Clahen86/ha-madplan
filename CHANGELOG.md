@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.29.1 – 2026-12-19
+- A "Madpakker" tab with the whole week's packed lunches, day by day (only when packed lunches are on)
+- Each person can have their own style and things they won't have (e.g. liver pâté) - only that person's lunch is made again, the others keep theirs
+
 ## 1.29.0 – 2026-12-19
 - Packed lunches (on/off under Rules): a lunch plan for the week for the people you choose – child or adult, which days, style, nut-free and leftovers. Made separately from dinner, on the shopping list marked "Madpakke", with a message at 18:00 about tomorrow's lunches
 - Thaw reminder (on/off): a message at 18:00 when tomorrow's dinner uses meat or fish from the freezer

@@ -752,6 +752,18 @@ class Madplan:
                 prompt = await self.hass.async_add_executor_job(self._madpakke_prompt, mp, dage)
             svar = await self._ai_kald(self.entry.options[CONF_AI_ENTITY], "Madpakker uge", prompt)
             pakker = _parse_madpakker(svar, mp["personer"], dage, len(plan["retter"]))
+            # Fik nogen det, de ikke vil have? Kun deres madpakker de dage laves om - de andre beholder deres.
+            for p_i, p_dage in _madpakke_brud(pakker, mp["personer"]).items():
+                person = mp["personer"][p_i]
+                del_mp = {**mp, "personer": [person], "rester": False}
+                dele = {i: dage[i] for i in p_dage}
+                ny_prompt = await self.hass.async_add_executor_job(self._madpakke_prompt, del_mp, dele)
+                nyt = await self._ai_kald(self.entry.options[CONF_AI_ENTITY], "Madpakker ret", ny_prompt)
+                nye = _parse_madpakker(nyt, [person], dele, len(plan["retter"]))
+                for i in p_dage:
+                    pakker[i] = [nye[i][0] if q["navn"] == person.get("navn") else q for q in pakker[i]]
+            if _madpakke_brud(pakker, mp["personer"]):
+                raise ValueError("En madpakke har stadig noget, personen ikke vil have")
             async with self._laas:
                 if plan is not self.plan or mp != (self.regler.get("madpakker") or {}):
                     return
@@ -769,7 +781,16 @@ class Madplan:
     def _madpakke_prompt(self, mp: dict, dage: dict[int, datetime.date]) -> str:
         r = self.regler
         navn = lambda d: DAGE[(d.weekday() + 1) % 7]  # noqa: E731 - DAGE begynder med søndag
-        personer = [{"person": i, "navn": p.get("navn"), "type": p.get("type", "barn")} for i, p in enumerate(mp["personer"], 1)]
+        stile = {"rugbroed": "rugbrød med pålæg", "wraps": "wraps og sandwich", "salat": "salat og pastasalat",
+                 "blandet": "blandet"}
+        personer = []
+        for i, p in enumerate(mp["personer"], 1):
+            row = {"person": i, "navn": p.get("navn"), "type": p.get("type", "barn")}
+            if p.get("stil"):
+                row["egen_stil"] = stile.get(p["stil"], p["stil"])
+            if p.get("undgaa"):
+                row["vil_ikke_have"] = p["undgaa"]
+            personer.append(row)
         rester = ""
         if mp.get("rester"):
             aften = {navn(d): self.plan["retter"][i - 1].get("navn") for i, d in dage.items()
@@ -784,7 +805,9 @@ class Madplan:
             "Lav en dansk madpakke-ugeplan (frokost) – én madpakke pr. person pr. viste dag. Aftensmaden er lavet "
             "for sig og må ikke ændres. Madpakken skal kunne ligge koldt til frokost og spises uden opvarmning. "
             "Barn: børnevenlig, lille portion, mild smag, gerne grønt og frugt i stave. Voksen: mættende. "
-            f"Stil: {stil}. Varier lidt hen over ugen, men genbrug brød, pålæg og grønt på tværs af dage og personer, "
+            f"Stil: {stil}. En person med egen_stil følger den i stedet. Det, en person ikke vil have (vil_ikke_have), "
+            "må aldrig være i den persons madpakke – giv personen en anden madpakke den dag, så de andre kan beholde deres. "
+            "Varier lidt hen over ugen, men genbrug brød, pålæg og grønt på tværs af dage og personer, "
             "så indkøbet bliver lille. Brug tilbud, når det giver mening. "
             + ("Skolen er NØDDEFRI: ingen nødder, mandler, peanuts, nøddepålæg eller -smør. " if mp.get("noeddefri") else "")
             + rester
@@ -3665,3 +3688,21 @@ def _parse_madpakker(svar: dict, personer: list, dage: dict, antal: int) -> list
     for dag in ud:
         dag.sort(key=lambda x: navne.index(x["navn"]))
     return ud
+
+
+def _madpakke_brud(pakker: list[list[dict]], personer: list[dict]) -> dict[int, list[int]]:
+    """Personer (indeks) og plan-dage, hvor madpakken har noget, personen ikke vil have - også i sammensatte ord
+    ("leverpostejmad")."""
+    brud: dict[int, list[int]] = {}
+    navne = [p.get("navn") for p in personer]
+    for i, dag in enumerate(pakker):
+        for q in dag:
+            p_i = navne.index(q["navn"]) if q["navn"] in navne else None
+            undgaa = (personer[p_i].get("undgaa") or []) if p_i is not None else []
+            if not undgaa:
+                continue
+            m = q["madpakke"]
+            tekst = " ".join([m["navn"], m.get("kort", ""), *(x["navn"] for x in m["ingredienser"])]).lower()
+            if any(_indeholder(tekst, o.lower()) for o in undgaa):
+                brud.setdefault(p_i, []).append(i)
+    return brud
