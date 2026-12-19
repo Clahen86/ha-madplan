@@ -29,7 +29,7 @@ const KORT = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
 // Appen fra et link (uden login): kun at se planen og krydse varer af. Serveren tillader heller ikke andet.
 const APP_TILLADT = new Set(["butik", "dag", "aabn", "side", "forrige", "naeste", "fane", "hjemme", "koebt", "vare", "husknap", "udfskift", "print"]);
-const APP_SIDER = ["uge", "ret", "indkob"];
+const APP_SIDER = ["uge", "ret", "madpakker", "indkob"];
 // Et voksen-link må også styre ugens plan og bruge "Én ret" (serveren tjekker hvert kald).
 const STYR_TILLADT = new Set(["ny", "kostplanigen", "madpakkerigen", "rester", "flytvis", "flyt", "handler", "fridag", "plus", "minus", "byt", "udfoerlig", "fjern", "send", "sendrema",
   "dpers", "dagmail", "toemkurv", "eplus", "eminus", "fjernbehov", "kladdefjern", "findbehov", "findpriser", "hveruge",

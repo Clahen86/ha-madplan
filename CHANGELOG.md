@@ -6,6 +6,9 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.29.2 – 2026-12-19
+- The "Madpakker" tab now opens in the app from a link, and "Make packed lunches again" works there too
+
 ## 1.29.1 – 2026-12-19
 - A "Madpakker" tab with the whole week's packed lunches, day by day (only when packed lunches are on)
 - Each person can have their own style and things they won't have (e.g. liver pâté) - only that person's lunch is made again, the others keep theirs
