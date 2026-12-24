@@ -6,6 +6,9 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.29.3 – 2026-12-24
+- The weekly diet plan no longer fails when the AI sends one odd ingredient (no name, or an amount like "100 g"): that ingredient is skipped and the rest of the plan is kept
+
 ## 1.29.2 – 2026-12-19
 - The "Madpakker" tab now opens in the app from a link, and "Make packed lunches again" works there too
 
