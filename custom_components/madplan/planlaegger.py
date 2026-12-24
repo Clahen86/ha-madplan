@@ -3476,6 +3476,16 @@ def _kostplan_tal(v: Any, maksimum: int) -> int | None:
     return None
 
 
+def _kostplan_maengde(v: Any) -> float | None:
+    """En mængde fra AI'en: et tal, eller tekst som "100", "100 g" eller "2,5" - ellers None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.match(r"\s*(\d+(?:[.,]\d+)?)", str(v or ""))
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
 def _aftensmad_tal(ret: dict, felt: str) -> int | None:
     return 0 if ret.get("fjernet") else _kostplan_tal(ret.get(felt), 10000)
 
@@ -3499,17 +3509,21 @@ def _parse_kostplan(svar: dict, personer: list, dage: dict, antal: int) -> list[
         if not isinstance(m.get("ingredienser"), list) or not m["ingredienser"]:
             raise ValueError(fejl)
         for ing in m["ingredienser"]:
+            # En enkelt dårlig ingrediens fra AI'en (uden navn, "100 g" som tekst) springes over - den vælter ikke
+            # hele ugens kostplan (#329). Et måltid uden én brugbar ingrediens afvises stadig.
             if not isinstance(ing, dict) or not isinstance(ing.get("navn"), str) or not ing["navn"].strip():
-                raise ValueError(fejl)
-            mgd = float(ing.get("pr_person") or 0)
-            enhed = ing.get("enhed")
-            if not 0 < mgd <= 5000 or enhed not in ("g", "ml", "stk"):
-                raise ValueError(fejl)
+                continue
+            mgd = _kostplan_maengde(ing.get("pr_person"))
+            enhed = str(ing.get("enhed") or "").strip().lower()
+            if mgd is None or not 0 < mgd <= 5000 or enhed not in ("g", "ml", "stk"):
+                continue
             vare = str(ing.get("vare") or "")
             if not vare.startswith(("S:", "T:")) or vare.startswith("T:madspild-"):
                 vare = f"S:{ing['navn']}"
             ingredienser.append({"navn": ing["navn"].strip(), "pr_person": mgd, "enhed": enhed,
                                  "vare": vare, "basis": ing.get("basis") is True})
+        if not ingredienser:
+            raise ValueError(fejl)
         maaltider[mid] = {"navn": navn.strip()[:100], "kort": " ".join(kort.split())[:240],
                          "kcal": kcal, "protein": protein, "ingredienser": ingredienser}
     ventet = {(dag, p) for dag in dage for p in range(1, len(personer) + 1)}

@@ -159,3 +159,17 @@ async def test_kostplan_via_gem_regler_og_link(hass) -> None:
             await hass.services.async_call("madplan", "gem_regler", aendring, blocking=True)
         await hass.async_block_till_done(wait_background_tasks=True)
         kost.assert_awaited_once_with()
+
+
+def test_kostplan_springer_daarlig_ingrediens_over() -> None:
+    """#329: en ingrediens uden navn eller med "100 g" som tekst vælter ikke hele ugens kostplan."""
+    data = svar((1,), 1)
+    data["maaltider"][0]["ingredienser"] += [
+        {"pr_person": 50, "enhed": "g"}, "salt", {"navn": "Mælk", "pr_person": "2,5 dl", "enhed": "dl"},
+        {"navn": "Rosiner", "pr_person": "30 g", "enhed": "G"},
+    ]
+    ing = _parse_kostplan(data, [ANNA], {1: {}}, 1)[0][0]["maaltider"][0]["ingredienser"]
+    assert [(i["navn"], i["pr_person"], i["enhed"]) for i in ing] == [("Havregryn", 100, "g"), ("Rosiner", 30, "g")]
+    data["maaltider"][0]["ingredienser"] = [{"navn": "", "pr_person": 1, "enhed": "g"}]
+    with pytest.raises(ValueError):
+        _parse_kostplan(data, [ANNA], {1: {}}, 1)
