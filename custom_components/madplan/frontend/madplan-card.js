@@ -1192,6 +1192,7 @@ class MadplanCard extends HTMLElement {
         <small>${(m._linjer || []).map(esc).join(" · ")}</small>
         <small>${esc(m.kort)}</small>
       </div>`).join("")}
+      ${p.maaltider.length ? "" : `<small>Mangler i denne kostplan – tryk Lav kostplan igen.</small>`}
       <small><b>I alt ${p.aftensmad ? "inkl. aftensmad" : "uden aftensmad"}</b> ·
         ${esc(p.total.kcal ?? "ukendt")} / ${esc(p.kcal)} kcal ·
         ${esc(p.total.protein ?? "ukendt")}${p.protein == null ? "" : ` / ${esc(p.protein)}`} g protein</small>

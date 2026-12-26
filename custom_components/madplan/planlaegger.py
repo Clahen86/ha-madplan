@@ -827,6 +827,8 @@ class Madplan:
                     if personer != (self.regler.get("kostplan") or []):
                         return
                     self._gem_kostplan(kost, personer)
+                    if any(not p["maaltider"] for dag in kost if dag for p in dag):
+                        self.plan["kostplan_status"] = "Enkelte dage mangler i kostplanen. Prøv igen for at få dem."
                     await self._gem()
             except Exception:
                 _LOGGER.warning("Kunne ikke lave kostplan", exc_info=True)
@@ -4006,26 +4008,25 @@ def _aftensmad_tal(ret: dict, felt: str) -> int | None:
 
 
 def _parse_kostplan(svar: dict, personer: list, dage: dict, antal: int) -> list[list[dict]]:
-    """Validér hele svaret før det bruges til visning eller indkøb."""
+    """Validér svaret før det bruges til visning eller indkøb. En enkelt fejl fra AI'en vælter ikke hele ugen (#363):
+    et dårligt måltid springes over, og en person-dag, der mangler eller peger på et dårligt måltid, står tom (så
+    rækkefølgen morgenmad/frokost/snack aldrig forskydes). Kun når intet er brugbart, afvises svaret."""
     maaltider = {}
     fejl = "Ufuldstændig kostplan fra AI"
     if not isinstance(svar.get("maaltider"), list) or not isinstance(svar.get("dage"), list):
         raise ValueError(fejl)
     for m in svar["maaltider"]:
         if not isinstance(m, dict):
-            raise ValueError(fejl)
+            continue
         mid = str(m.get("id") or "")
         navn, kort = m.get("navn"), m.get("kort")
         kcal, protein = _kostplan_tal(m.get("kcal"), 4000), _kostplan_tal(m.get("protein"), 300)
         if (not mid or mid in maaltider or not isinstance(navn, str) or not navn.strip()
-                or not isinstance(kort, str) or not kort.strip() or kcal is None or protein is None):
-            raise ValueError(fejl)
+                or kcal is None or protein is None or not isinstance(m.get("ingredienser"), list)):
+            continue
         ingredienser = []
-        if not isinstance(m.get("ingredienser"), list) or not m["ingredienser"]:
-            raise ValueError(fejl)
         for ing in m["ingredienser"]:
-            # En enkelt dårlig ingrediens fra AI'en (uden navn, "100 g" som tekst) springes over - den vælter ikke
-            # hele ugens kostplan (#329). Et måltid uden én brugbar ingrediens afvises stadig.
+            # En enkelt dårlig ingrediens fra AI'en (uden navn, "100 g" som tekst) springes over (#329).
             if not isinstance(ing, dict) or not isinstance(ing.get("navn"), str) or not ing["navn"].strip():
                 continue
             mgd = _kostplan_maengde(ing.get("pr_person"))
@@ -4038,23 +4039,25 @@ def _parse_kostplan(svar: dict, personer: list, dage: dict, antal: int) -> list[
             ingredienser.append({"navn": ing["navn"].strip(), "pr_person": mgd, "enhed": enhed,
                                  "vare": vare, "basis": ing.get("basis") is True})
         if not ingredienser:
-            raise ValueError(fejl)
+            continue
+        kort = kort if isinstance(kort, str) else ""
         maaltider[mid] = {"navn": navn.strip()[:100], "kort": " ".join(kort.split())[:240],
                          "kcal": kcal, "protein": protein, "ingredienser": ingredienser}
     ventet = {(dag, p) for dag in dage for p in range(1, len(personer) + 1)}
     fundet = {}
     for raekke in svar["dage"]:
         if not isinstance(raekke, dict):
-            raise ValueError(fejl)
-        noegle = (int(str(raekke.get("dag"))), int(str(raekke.get("person"))))
+            continue
+        dag, person = _kostplan_tal(raekke.get("dag"), 1000), _kostplan_tal(raekke.get("person"), 1000)
+        noegle = (dag, person)
         ids = raekke.get("maaltider")
         if (noegle not in ventet or noegle in fundet or not isinstance(ids, list)
                 or not 3 <= len(ids) <= 4 or any(str(mid) not in maaltider for mid in ids)):
-            raise ValueError(fejl)
+            continue
         fundet[noegle] = [deepcopy(maaltider[str(mid)]) for mid in ids]
-    if fundet.keys() != ventet:
+    if not fundet:
         raise ValueError(fejl)
-    return [[{**p, "maaltider": fundet[i, nr]} for nr, p in enumerate(personer, 1)]
+    return [[{**p, "maaltider": fundet.get((i, nr), [])} for nr, p in enumerate(personer, 1)]
             if i in dage else [] for i in range(1, antal + 1)]
 
 

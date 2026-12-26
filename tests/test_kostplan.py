@@ -60,7 +60,10 @@ def test_parse_kostplan() -> None:
     assert kost[2][1]["maaltider"][0]["kcal"] == 350
     assert kost[2][1]["maaltider"][0]["ingredienser"][0]["pr_person"] == 100
     assert kost[1][0]["maaltider"][0] is not kost[1][0]["maaltider"][1]
-    data["dage"].pop()
+    data["dage"].pop()  # en manglende person-dag står tom, resten bruges (#363)
+    kost = _parse_kostplan(data, [ANNA, BO], {2: {}, 3: {}}, 3)
+    assert sum(not p["maaltider"] for dag in kost if dag for p in dag) == 1
+    data["dage"] = []
     with pytest.raises(ValueError):
         _parse_kostplan(data, [ANNA, BO], {2: {}, 3: {}}, 3)
 
@@ -173,3 +176,18 @@ def test_kostplan_springer_daarlig_ingrediens_over() -> None:
     data["maaltider"][0]["ingredienser"] = [{"navn": "", "pr_person": 1, "enhed": "g"}]
     with pytest.raises(ValueError):
         _parse_kostplan(data, [ANNA], {1: {}}, 1)
+
+
+def test_kostplan_en_fejl_vaelter_ikke_ugen() -> None:
+    """#363: et dårligt måltid, et ukendt id eller "Mandag" som dag giver en tom plads - ikke en fejl for hele ugen."""
+    data = svar((1, 2, 3), 1)
+    data["maaltider"].append({"id": 2, "navn": "Toast", "kort": "Rist.", "kcal": None, "protein": 5,
+                              "ingredienser": [{"navn": "Brød", "pr_person": 50, "enhed": "g"}]})
+    data["dage"][0]["maaltider"] = [1, 2, 1]  # peger på det dårlige måltid
+    data["dage"][1]["dag"] = "Mandag"
+    data["dage"].append({"dag": 3, "person": 1, "maaltider": [1, 1, 1]})  # dobbelt
+    data["dage"].append("rod")
+    kost = _parse_kostplan(data, [ANNA], {1: {}, 2: {}, 3: {}}, 3)
+    assert [len(dag[0]["maaltider"]) for dag in kost] == [0, 0, 3]
+    data["maaltider"][0]["kort"] = None  # uden beskrivelse er måltidet stadig brugbart
+    assert _parse_kostplan(data, [ANNA], {1: {}, 2: {}, 3: {}}, 3)[2][0]["maaltider"][0]["kort"] == ""
