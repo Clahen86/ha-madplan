@@ -6,6 +6,7 @@ DOMAIN = "madplan"
 
 CONF_AI_ENTITY = "ai_entity"
 CONF_INDKOBSLISTE = "indkobsliste"
+CONF_AUTO_LISTE = "auto_liste"  # send de manglende varer til indkøbslisten, når en ny madplan er lavet
 CONF_NOTIFY = "notify_service"
 CONF_BUTIK = "butik"
 # Profil (fx en datter, der bor ude): egne regler, egne retter og egne planer. "" = hovedprofilen.
@@ -51,7 +52,12 @@ STANDARD_REGLER = {
     "toe_op": False,
     # Madpakker (til/fra): en ugeplan med frokost til de valgte personer, adskilt fra aftensmaden.
     "madpakker": {"til": False, "personer": [], "dage": [0, 1, 2, 3, 4], "stil": "blandet", "noeddefri": False,
-                  "rester": False, "besked": True},
+                  "rester": False, "besked": True, "sod_en": True},
+    # Hvordan retterne vælges: None = ikke valgt endnu (uden AI, hvis ingen AI er sat op, ellers blandet)
+    "kilde": None,
+    "kilde_senere": False,  # "Senere" på forsidens kort om valget
+    "ai_tjek": None,  # AI'en tjekker den færdige plan (None = til ved blandet og kun AI)
+    "gentag_uger": 5,  # en ret kommer tidligst igen efter så mange uger
 }
 
 # Butik -> (navn, eTilbudsavis/Tjek dealer-id). Kun REMA har et åbent katalog med normalpriser;
@@ -99,7 +105,7 @@ IKKE_MAD = re.compile(
 )
 # Aviser uden madvarer springes over (Bilka har fx legetøjs- og elektronikkataloger).
 IKKE_MAD_AVIS = re.compile(r"non.?food|legetøj|beauty|vin|elektronik|prosonic|tekstil|bolig|have\b|jul\b|gaver", re.IGNORECASE)
-HISTORIK_UGER = 8
+HISTORIK_UGER = 13
 UNDGAA_UGER = 4
 MAKS_MINE_RETTER = 40
 # En egen opskrift. Ingredienser og fremgangsmåde er familiens egen tekst, én linje pr. ting.

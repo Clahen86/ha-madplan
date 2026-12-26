@@ -24,11 +24,12 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import kategori, allergener, kilder, rema_app, soeg
+from . import kategori, allergener, kilder, laering, madpakke_samling, naering, rema_app, retbank, soeg
 from .const import (
     BUTIKKER,
     CONF_AI_ENTITY,
     CONF_BUTIK,
+    CONF_AUTO_LISTE,
     CONF_INDKOBSLISTE,
     CONF_NOTIFY,
     CONF_PROFIL,
@@ -143,6 +144,9 @@ class Madplan:
                 "regler": None,
                 "mine_store": Store(hass, 1, f"{DOMAIN}.mine_retter{endelse}"),
                 "mine": None,
+                # Det, Madplan har lært af AI'en i dette hjem (retter og varevalg) - til planen uden AI
+                "laer_store": Store(hass, 1, f"{DOMAIN}.laering{endelse}"),
+                "laer": None,
             },
         )
         self._katalog_laas = faelles["katalog_laas"]
@@ -182,6 +186,7 @@ class Madplan:
         data = data or {}
         self.plan = data.get("plan", {})
         self.historik = data.get("historik", [])
+        await self._laering()
         # Basisvarer, familien har flyttet til indkøb: dem regnes der ikke med, at de har, næste gang.
         self.mangler_ofte: set[str] = set(data.get("mangler_ofte", []))
         # En ny butik arver antal personer fra de andre butikker.
@@ -295,6 +300,174 @@ class Madplan:
                 if isinstance(u := ret.get("udfoerlig"), dict):
                     for k in ("trin", "tips"):
                         u[k] = [str(x).replace(gammel, ny) for x in u.get(k) or []]
+
+    async def _laering(self) -> dict:
+        if self._p.get("laer") is None:
+            self._p["laer"] = laering.data(await self._p["laer_store"].async_load())
+        return self._p["laer"]
+
+    async def _gem_laering(self) -> None:
+        if self._p.get("laer") is not None:
+            await self._p["laer_store"].async_save(self._p["laer"])
+
+    def _laer_af_plan(self, plan: dict, laer: dict) -> None:
+        """Planen, der afsluttes: de AI-retter, familien beholdt, og AI'ens varevalg til dem, huskes."""
+        retter = [r for r in plan.get("retter") or [] if not r.get("fjernet")]
+        if not retter or not plan.get("start"):
+            return
+        laering.brugt(laer, retter, plan["start"])
+        laer["retter"], nye = laering.laer_retter(laer["retter"], retter, plan["start"])
+        butik = laer["varer"].setdefault(self.butik, {})
+        laer["varer"][self.butik] = laering.laer_varer(butik, retter, plan.get("tilbud") or {}, self.katalog)
+        if nye:
+            _LOGGER.info("Madplan har lært %s nye retter af AI'en (%s i alt)", nye, len(laer["retter"]))
+
+    def _laerte_retter(self) -> tuple[dict, ...]:
+        """Samlingen + hjemmets lærte retter."""
+        return retbank.alle() + tuple((self._p.get("laer") or {}).get("retter") or ())
+
+    def _laerte_tilbud(self) -> dict[str, list[str]]:
+        return laering.tilbud_navne(((self._p.get("laer") or {}).get("varer") or {}).get(self.butik) or {})
+
+    def _vare_tilladt(self, navn: str) -> bool:
+        """Rammer varen ikke en allergi eller noget, I ikke spiser?"""
+        return not any((allergener.rammer(navn, g) if g else o.lower() in navn.lower())
+                       for o, g in allergener.opdel([*(self.regler.get("allergier") or []), *(self.regler.get("undgaa") or [])]))
+
+    async def _ai_tjek(self) -> None:
+        """Ét AI-kald gennemgår den færdige plan og foreslår rettelser - kun ægte problemer: forkert vare til retten,
+        allergi/undgå, mængder langt fra det normale (under 60 % eller over 200 %) og retter, der ikke hænger sammen.
+        Madplan gennemfører en rettelse kun, når den består Madplans egne regler og holder sig inden for normale
+        portioner; resten droppes. Familien ser én linje: "AI rettede N ting: …" eller "✓ Tjekket af AI"."""
+        plan = self.plan
+        start = datetime.date.fromisoformat(plan["start"])
+        antal = {v["key"]: v for v in plan.get("varer") or []}
+        linjer = []
+        for i, ret in enumerate(plan.get("retter") or []):
+            if ret.get("fjernet") or ret.get("rester_fra") is not None:
+                continue
+            dele = []
+            for ing in ret.get("ingredienser") or []:
+                if ing.get("basis"):
+                    continue
+                info = self._slaa_op(ing.get("vare"), start)
+                v = antal.get(ing.get("vare")) or {}
+                dele.append(f"{ing.get('navn')} {ing.get('pr_person')} {ing.get('enhed')}/pers → "
+                            + (f"{info[0]} ({v.get('antal', 1)} × {info[1]})" if info and info[0] else "ingen vare"))
+            linjer.append(f"Dag {i + 1}: {ret.get('navn')}: " + "; ".join(dele))
+        instr = (
+            f"Tjek denne madplan for {self.personer} personer. Allergier: {', '.join(self.regler.get('allergier') or []) or 'ingen'}. "
+            f"Spiser ikke: {', '.join(self.regler.get('undgaa') or []) or 'intet'}.\n" + "\n".join(linjer) + "\n\n"
+            "Meld KUN ægte problemer: 1) en vare, der er forkert til retten (fx pommes frites for kartofler), 2) en allergi "
+            "eller noget, de ikke spiser, 3) en mængde, der er klart forkert - under 60 % eller over 200 % af det normale "
+            "pr. person (normalt: kød/fisk 100-150 g, ris 60-80 g tør, pasta 75-100 g tør, kartofler 200-300 g som "
+            "tilbehør; 4 falafel eller 130 g laks er normalt), 4) en ret, der ikke hænger sammen. Ingen småting, ingen "
+            "pakkestørrelser, ingen smag og behag. Svar KUN med JSON: {\"rettelser\": [{\"dag\": int, \"slags\": "
+            "\"vare\"|\"maengde\"|\"ret\", \"ingrediens\": str, \"soeg\": str (ved vare: bedre søgeord, fx 'kartofler'), "
+            "\"pr_person\": number (ved maengde: ny mængde pr. person i samme enhed)}]} - tom liste, hvis planen er fin."
+        )
+        try:
+            svar = await self._spoerg_ai("Madplan tjek", instr)
+        except Exception as e:  # noqa: BLE001 - tjekket er en ekstra hjælp; planen står
+            _LOGGER.warning("AI-tjek af planen fejlede: %s", e)
+            plan["ai_tjek"] = {"fejl": "AI'en kunne ikke tjekke planen denne gang"}
+            return
+        rettet: list[str] = []
+        forslag = (svar.get("rettelser") or svar.get("fund") or []) if isinstance(svar, dict) else []
+        for f in forslag[:12]:
+            if not isinstance(f, dict):
+                continue
+            try:
+                dag = int(f.get("dag"))
+            except (TypeError, ValueError):
+                continue
+            ret = plan["retter"][dag - 1] if 1 <= dag <= len(plan["retter"]) else None
+            if not ret or ret.get("fjernet"):
+                continue
+            ingrediens, slags = str(f.get("ingrediens") or ""), f.get("slags")
+            tekst = None
+            if slags == "vare" and self._sikker_vare(ret, ingrediens, str(f.get("soeg") or ""), start):
+                tekst = f"{ingrediens} til {ret.get('navn', '').lower()}"
+            elif slags == "maengde":
+                tekst = self._sikker_maengde(ret, ingrediens, f.get("pr_person"))
+            elif slags == "ret" and (ny := await self.hass.async_add_executor_job(self._sikker_ret, dag - 1, start)):
+                tekst = f"{ny} i stedet for {ret.get('navn', '').lower()}"
+            if tekst:
+                rettet.append(tekst)
+        if rettet:
+            self._beregn(ny=True)
+        plan["ai_tjek"] = {"tjekket": True, "rettet": rettet[:3], "antal": len(rettet)}
+
+    def _sikker_maengde(self, ret: dict, ingrediens: str, ny: Any) -> str | None:
+        """En ny mængde kun, når den nuværende er klart skæv (under 60 % / over 200 % af det normale) og den nye ligger
+        inden for de normale portioner for den slags vare."""
+        ing = next((i for i in ret.get("ingredienser") or [] if str(i.get("navn") or "").lower() == ingrediens.lower()), None)
+        if not ing or ing.get("enhed") != "g" or (graense := _normal_portion(ingrediens)) is None:
+            return None
+        try:
+            nu, ny = float(ing.get("pr_person") or 0), float(ny)
+        except (TypeError, ValueError):
+            return None
+        lav, hoej = graense
+        if 0.6 * lav <= nu <= 2 * hoej or not lav <= ny <= hoej:
+            return None  # normalt i forvejen, eller AI'ens tal er selv uden for det normale
+        ing["pr_person"] = round(ny)
+        return f"mængden af {ingrediens} ({round(ny)} g pr. person)"
+
+    def _sikker_ret(self, i: int, start: datetime.date) -> str | None:
+        """En ret byttes kun, når Madplans egen kontrol bekræfter, at den bryder en allergi eller noget, I ikke spiser."""
+        ret = self.plan["retter"][i]
+        if retbank.tilladt({"navn": ret.get("navn", ""), "ingredienser": [{"navn": str(x.get("navn") or "")}
+                                                                          for x in ret.get("ingredienser") or []]},
+                           self.regler, _indeholder):
+            return None
+        andre = [r for j, r in enumerate(self.plan["retter"]) if j != i and not r.get("fjernet")]
+        nye = retbank.vaelg([i], start, self.regler, self.tilbud, [r.get("navn", "") for r in andre] + [ret.get("navn", "")],
+                            _indeholder, kr_pr=self._kr_pr(start), retter=self._laerte_retter(), laert=self._laerte_tilbud(),
+                            rettype=_rettype_uge, bonus=self._bonus(), uge=andre)
+        if not nye:
+            return None
+        self._find_varer(nye, start)
+        naering.saet(nye[0])
+        self.plan["retter"][i] = nye[0]
+        return nye[0]["navn"].lower()
+
+    def _sikker_vare(self, ret: dict, ingrediens: str, soeg_ord: str, dato: datetime.date) -> str | None:
+        """AI'en mener, varen er forkert: Madplan finder selv en ny med AI'ens søgeord - kun hvis den er et tydeligt match
+        til ingrediensen (samme regler som ellers) og ikke rammer en allergi. Teksten til "rettet", ellers None."""
+        ing = next((i for i in ret.get("ingredienser") or [] if str(i.get("navn") or "").lower() == ingrediens.lower()), None)
+        if not ing or not soeg_ord or not self.katalog:
+            return None
+        vid = soeg.find_vare(self.katalog, soeg_ord, dato, None, True)
+        v = self.katalog.get(vid) if vid else None
+        if not v or f"R:{vid}" == ing.get("vare") or not self._vare_tilladt(v["navn"]):
+            return None
+        if soeg.find_vare({vid: v}, ingrediens, dato, None, True) != vid:
+            return None  # ikke et tydeligt match til ingrediensen
+        gammel = (self._slaa_op(ing.get("vare"), dato) or [ing.get("vare")])[0]
+        ing["vare"] = f"R:{vid}"
+        ing.pop("pakke", None)
+        s_ = soeg.stoerrelse(v.get("str", ""))
+        if s_ and s_[1] == ing.get("enhed"):
+            ing["pakke"], ing["pakke_ukendt"] = s_[0], False
+        else:
+            ing["pakke_ukendt"] = True
+        return f"{ingrediens}: {v['navn']} i stedet for {gammel}"
+
+    def _laert_vare(self, navn: str, dato: datetime.date, behov: tuple[float, str] | None, kun_mad: bool) -> str | None:
+        """AI'ens tidligere valg i REMA's katalog for ingrediensen - kun når varen findes og selv er et tydeligt match
+        (samme regler som søgningen), og aldrig en vare, der rammer en allergi."""
+        varer = ((self._p.get("laer") or {}).get("varer") or {}).get(self.butik) or {}
+        if not varer or not self.katalog:
+            return None
+        laering.glem(varer, self.katalog)  # varer, butikken ikke har mere (gemmes ved næste plan)
+        for vid in laering.bedste(varer, navn, "R:"):
+            v = self.katalog.get(vid)
+            if not v or not self._vare_tilladt(v["navn"]):
+                continue  # allergi eller noget, I ikke spiser, går altid forud
+            if soeg.find_vare({vid: v}, navn, dato, behov, kun_mad) == vid:
+                return vid
+        return None
 
     async def _gem(self) -> None:
         await self._store.async_save(
@@ -475,9 +648,28 @@ class Madplan:
                         + "} med retterne i samme rækkefølge som dagene.\n\n"
                     )
 
+                svar = None
+                if self.kilde == "uden":
+                    self._status("Laver madplanen af Madplans egne retter …")
+                    svar = {"retter": await self.hass.async_add_executor_job(self._samlingens_retter, dage, start, undgaa)}
+                elif self.kilde == "blandet":
+                    try:
+                        svar = await self._blandet(dage, start, undgaa, byg)
+                    except (AISvarerIkke, ForLangtSvar, HomeAssistantError, ValueError, KeyError, TypeError) as e:
+                        # AI'en fejlede: hele ugen fra samlingen
+                        _LOGGER.warning("%s: blandet plan - AI'en fejlede (%s), hele ugen fra samlingen", self.butik_navn, e)
+                        svar = {"retter": await self.hass.async_add_executor_job(self._samlingens_retter, dage, start, undgaa),
+                                "fra_samlingen": True}
                 try:
-                    instr = byg(dage, True, [])
-                    svar = await self._spoerg("Madplan uge", lambda liste: instr + self._vare_tekst(liste))
+                    if svar is None:
+                        instr = byg(dage, True, [])
+                        svar = await self._spoerg("Madplan uge", lambda liste: instr + self._vare_tekst(liste))
+                except AISvarerIkke as e:
+                    # AI'en svarer ikke (fx dagskvoten er brugt): Madplans egne retter i stedet for ingen plan
+                    _LOGGER.warning("%s: %s - bruger Madplans egne retter", self.butik_navn, e)
+                    self._status("AI'en svarede ikke - laver planen af Madplans egne retter …")
+                    svar = {"retter": await self.hass.async_add_executor_job(self._samlingens_retter, dage, start, undgaa),
+                            "fra_samlingen": True}
                 except ForLangtSvar:
                     if len(dage) < 2:
                         raise
@@ -496,8 +688,10 @@ class Madplan:
                     if str(i.get("vare", "")).startswith("T:madspild-")
                 ])
                 if len(nye) < antal:
-                    raise HomeAssistantError(f"AI gav kun {len(nye)} retter")
-                nye = await self._tjek_opskrifter(nye)
+                    raise HomeAssistantError(f"AI gav kun {len(nye)} retter" if self.har_ai else
+                                             f"Kun {len(nye)} retter passer til jeres regler - løsn lidt på dem")
+                if self.kilde == "ai" and not svar.get("fra_samlingen"):
+                    nye = await self._tjek_opskrifter(nye)  # samlingens opskrifter hænger sammen i forvejen
                 if self.ekstra_butikker:
                     self._saml_butikker(nye)
                 await self.hass.async_add_executor_job(self._find_varer, nye, start)
@@ -505,6 +699,7 @@ class Madplan:
                     await self.hass.async_add_executor_job(self._billigere_andre_steder, nye, dag)
                 for ret in nye:
                     self._marker_min_ret(ret)
+                    naering.saet(ret)  # kcal/protein fra Fødevaredatabanken - AI'ens skøn kun, når det ikke kan regnes
                 ai_retter = iter(nye)
                 retter = [
                     {"navn": "Før planen", "fjernet": True, "forbi": True}
@@ -521,6 +716,9 @@ class Madplan:
                     if m and m.get("dage") == 2 and self._kan_blive_rester(retter, i):
                         self._lav_rester(retter, i)
                 egne = _egne_videre(self.plan.get("ekstra") or [])
+                if self.plan.get("retter") and self.plan.get("start") != start.isoformat():
+                    self._laer_af_plan(self.plan, await self._laering())  # den gamle uge er slut: det, I beholdt
+                    await self._gem_laering()
                 self.plan = {
                     "ekstra": egne,
                     "start": start.isoformat(),
@@ -535,9 +733,16 @@ class Madplan:
                     "retter": retter,
                     "lavet": dt_util.now().isoformat(timespec="minutes"),
                     "ai_reserve": self._ai_navn(self.ai_brugt),  # en anden AI lavede planen
+                    # lavet af Madplans egne retter (uden AI, eller fordi AI'en ikke svarede)
+                    "fra_samlingen": self.kilde == "uden" or bool(svar.get("fra_samlingen")),
+                    # hvordan ugen blev lavet: uden / blandet / ai (blandet eller ai, der faldt tilbage: uden)
+                    "kilde": "uden" if self.kilde == "uden" or svar.get("fra_samlingen") else self.kilde,
                 }
                 self._beregn(ny=True)
                 self._gem_historik()
+                if self.ai_tjek_til:
+                    self._status("AI'en tjekker planen …")
+                    await self._ai_tjek()
                 self.plan["status"] = "Klar"
                 await self._gem()
                 self.opdater()
@@ -572,6 +777,12 @@ class Madplan:
             await self.async_byt_ret(dag, brug_rest=vare)
         await self.async_kostplan()
         await self.async_madpakker()
+        if self.entry.options.get(CONF_AUTO_LISTE) and self.entry.options.get(CONF_INDKOBSLISTE):
+            # Sendes af sig selv til den valgte liste (Bring!, Google Keep, Todoist, HA's egen …)
+            try:
+                await self.async_overfoer("liste")
+            except HomeAssistantError as e:
+                _LOGGER.warning("Indkøbslisten kunne ikke sendes af sig selv: %s", e)
 
     async def async_kostplan(self, igen: bool = False) -> None:
         """Lav alle personers måltider i ét kald. Gem og vis resultatet adskilt fra aftensmaden."""
@@ -602,6 +813,8 @@ class Madplan:
                         prompt = await self.hass.async_add_executor_job(self._kostplan_prompt, personer, dage)
                 if personer and dage:
                     # Bevidst uden reserve-AI eller automatiske genforsøg.
+                    if not self.har_ai:
+                        raise HomeAssistantError("Kostplanen kræver en AI - vælg en under Konfigurer")
                     svar = await self._ai_kald(self.entry.options[CONF_AI_ENTITY], "Kostplan uge", prompt)
                     kost = _parse_kostplan(svar, personer, dage, len(plan["retter"]))
                 else:
@@ -743,6 +956,9 @@ class Madplan:
         dage = self._madpakke_dage()
         if not dage:
             return
+        if self.kilde == "uden":
+            await self._madpakker_samling(mp, dage)  # Madplans egne madpakker og snacks
+            return
         self.madpakker_optaget = True
         self.opdater()
         try:
@@ -765,6 +981,31 @@ class Madplan:
             if _madpakke_brud(pakker, mp["personer"]):
                 raise ValueError("En madpakke har stadig noget, personen ikke vil have")
             async with self._laas:
+                if plan is not self.plan or mp != (self.regler.get("madpakker") or {}):
+                    return
+                await self.hass.async_add_executor_job(self._match_madpakker, pakker, indkoeb, mp)
+                self._gem_madpakker(pakker, mp)
+                await self._gem()
+        except Exception:  # noqa: BLE001 - AI'en fejlede: Madplans egne madpakker i stedet
+            _LOGGER.warning("Kunne ikke lave madpakker med AI'en - bruger Madplans egne", exc_info=True)
+            if plan is self.plan:
+                self.madpakker_optaget = False
+                await self._madpakker_samling(mp, dage)
+        finally:
+            self.madpakker_optaget = False
+            self.opdater()
+
+    async def _madpakker_samling(self, mp: dict, dage: dict[int, datetime.date]) -> None:
+        """Madpakker uden AI: samlingens madpakker og snacks efter de samme regler; varerne findes af Madplan selv
+        (det, der også bruges til aftensmaden, genbruges på indkøbslisten)."""
+        plan = self.plan
+        self.madpakker_optaget = True
+        self.opdater()
+        try:
+            async with self._laas:
+                indkoeb = datetime.date.fromisoformat(plan.get("handledag") or plan["start"])
+                pakker = madpakke_samling.lav(mp, dage, plan["retter"], self.regler, _indeholder,
+                                              random.Random(f"{plan['start']}-{self.butik}"))
                 if plan is not self.plan or mp != (self.regler.get("madpakker") or {}):
                     return
                 await self.hass.async_add_executor_job(self._match_madpakker, pakker, indkoeb, mp)
@@ -954,6 +1195,9 @@ class Madplan:
                 fravalgt = self.plan.setdefault("fravalgt", [])
                 if not gammel_ret.get("fjernet") and not brug_rest:
                     fravalgt.append(gammel)  # en ret byttet for at bruge en rest er ikke fravalgt
+                    if laering.byttet_vaek(await self._laering(), gammel):  # lært ret byttet væk 2. gang: glemt
+                        _LOGGER.info("Madplan glemmer den lærte ret %s (byttet væk to gange)", gammel)
+                    await self._gem_laering()
                 r = (brug_rest or {}).get("rest") or {}
                 rest_tekst = (
                     f"Retten SKAL bruge resten fra en anden dag: ca. {r.get('maengde')} {r.get('enhed', '')} "
@@ -976,15 +1220,37 @@ class Madplan:
                     + self._ret_skema()
                     + "\n\n"
                 )
-                ret = await self._spoerg("Madplan byt ret", lambda liste: instr + self._vare_tekst(liste))
-                if "retter" in ret:
-                    ret = ret["retter"][0]
-                ret = (await self._tjek_opskrifter([ret]))[0]
+                ret = None
+                if self.har_ai:
+                    try:
+                        ret = await self._spoerg("Madplan byt ret", lambda liste: instr + self._vare_tekst(liste))
+                        if "retter" in ret:
+                            ret = ret["retter"][0]
+                        ret = (await self._tjek_opskrifter([ret]))[0]
+                        if str(ret.get("navn") or "").strip().lower() in {a.strip().lower() for a in andre}:
+                            ret = None  # samme ret som en anden dag: en fra samlingen i stedet
+                    except AISvarerIkke as e:
+                        _LOGGER.warning("Byt ret: %s - tager en af Madplans egne retter", e)
+                        ret = None
+                if ret is None:
+                    # uden AI: en anden ret fra samlingen (ikke ugens andre, ikke de seneste uger, ikke fravalgte)
+                    undgaa = [*andre, *self._seneste_retter(self.plan["start"]), *fravalgt, gammel]
+                    nye = await self.hass.async_add_executor_job(
+                        lambda: retbank.vaelg([dag - 1], start, self.regler, self.tilbud, undgaa, _indeholder,
+                                              kr_pr=self._kr_pr(start), retter=self._laerte_retter(),
+                                              laert=self._laerte_tilbud(), rettype=_rettype_uge, bonus=self._bonus(),
+                                              uge=[r for j, r in enumerate(self.plan["retter"])
+                                                   if j != dag - 1 and not r.get("fjernet")],
+                                              brug=(brug_rest or {}).get("navn")))
+                    if not nye:
+                        raise HomeAssistantError("Ingen anden ret passer til jeres regler")
+                    ret = nye[0]
                 if gammel_ret.get("personer"):
                     ret["personer"] = gammel_ret["personer"]  # gæsterne kommer stadig
                 if gammel_ret.get("kok"):
                     ret["kok"] = gammel_ret["kok"]  # samme kok - nu med den nye ret
                 await self.hass.async_add_executor_job(self._find_varer, [ret], start)
+                naering.saet(ret)
                 self.plan["salling_priser"] = self._salling_priser
                 self._ophaev_rester(dag - 1)
                 self.plan["retter"][dag - 1] = ret
@@ -1119,10 +1385,16 @@ class Madplan:
             navn, strr, enhedspris, _, tilbud = info
             k = koeb.setdefault(ing["vare"], {"navn": navn, "str": strr, "enhedspris": enhedspris, "tilbud": tilbud,
                                               "ukendt": ing["vare"].startswith("S:"), "ca": self._ca(ing["vare"]), "andel": 0.0})
-            k["andel"] += 1.0 if ing.get("pakke_ukendt") or pakke <= 0 else mgd / pakke
+            if ing.get("pakke_ukendt") or pakke <= 0:
+                k["andel"] += 1.0 if not k.get("_n") else 1 / 3  # ukendt pakning: en pakke rækker til ca. tre retter
+                k["_n"] = k.get("_n", 0) + 1
+            else:
+                k["andel"] += mgd / pakke
         varer = []
         for key, k in koeb.items():
-            antal = min(MAKS_PAKKER, max(1, math.ceil(k["andel"] - 0.15)))
+            antal = max(1, math.ceil(k["andel"] - 0.15))
+            if antal > MAKS_PAKKER and k.get("_n"):
+                antal = MAKS_PAKKER  # ukendt pakning: aldrig flere end grænsen
             v = {"navn": k["navn"], "str": k["str"], "antal": antal, "pris": round(antal * k["enhedspris"], 2),
                  "tilbud": k["tilbud"], "ukendt": k["ukendt"], "anslaaet": k["ca"]}
             varer.append({"tekst": vare_tekst(v), "pris": pris_tekst(v, 0), "kr": 0 if k["ukendt"] else v["pris"],
@@ -2255,9 +2527,147 @@ class Madplan:
     def _ai_raekke(self) -> list[str]:
         """Den valgte AI først; svarer den ikke, prøves de andre AI-opgaver i Home Assistant (en anden model har
         sin egen gratis kvote)."""
-        valgt = self.entry.options[CONF_AI_ENTITY]
+        valgt = self.entry.options.get(CONF_AI_ENTITY)
+        if not valgt:
+            return []  # uden AI: Madplans egne retter (retbank.py)
         andre = [s.entity_id for s in self.hass.states.async_all("ai_task") if s.entity_id != valgt and s.state != "unavailable"]
         return [valgt, *sorted(andre)]
+
+    @property
+    def har_ai(self) -> bool:
+        """Er der valgt en AI? Uden laves madplanen af Madplans egne retter."""
+        return bool(self.entry.options.get(CONF_AI_ENTITY))
+
+    @property
+    def kilde(self) -> str:
+        """Hvordan retterne vælges: "uden" (samlingen), "blandet" (5 kendte + 2 nye fra AI'en) eller "ai".
+        Ikke valgt endnu: blandet, når der er en AI - ellers uden."""
+        if not self.har_ai:
+            return "uden"
+        k = self.regler.get("kilde")
+        return k if k in ("uden", "blandet", "ai") else "blandet"
+
+    @property
+    def ai_tjek_til(self) -> bool:
+        """Tjekker AI'en den færdige plan? Til som standard ved blandet og kun AI; valgfrit uden AI."""
+        if not self.har_ai:
+            return False
+        v = self.regler.get("ai_tjek")
+        return self.kilde != "uden" if v is None else bool(v)
+
+    def _ai_dage(self, dage: list[int]) -> list[int]:
+        """Blandet: de to dage, AI'en laver nye retter til - spredt over ugen (ikke faste dage)."""
+        faste = {int(f["dag"]) for f in self.regler.get("faste_dage") or [] if str(f.get("dag", "")).isdigit()}
+        fri = [d for d in dage if d not in faste]
+        if len(fri) < 3:
+            return []
+        return [fri[len(fri) // 3], fri[(2 * len(fri)) // 3]]
+
+    async def _blandet(self, dage: list[int], start: datetime.date, undgaa: list[str], byg: Callable) -> dict:
+        """Blandet: kendte retter fra samlingen (og hjemmets lærte) og to nye fra AI'en. AI'en får kun de to dage og
+        de andre retter at undgå. Varer og priser findes af Madplan selv - også til AI'ens retter."""
+        ai_dage = self._ai_dage(dage)
+        andre = [d for d in dage if d not in ai_dage]
+        kendte = await self.hass.async_add_executor_job(self._samlingens_retter, andre, start, undgaa)
+        if not ai_dage:
+            return {"retter": kendte, "fra_samlingen": True}
+        self._status("Vælger kendte retter og to nye fra AI'en …")
+        brugt = {str(i.get("vare"))[2:] for r in kendte for i in r.get("ingredienser") or [] if str(i.get("vare", "")).startswith("T:")}
+        ledige = [t["navn"] for tid, t in self.tilbud.items() if tid not in brugt and t.get("pris") and not t.get("madspild")
+                  and not soeg.IKKE_AFTENSMAD.search(str(t.get("navn") or ""))][:40]
+        instr = byg(ai_dage, False, [r["navn"] for r in kendte]) + (
+            f"Byg helst de {len(ai_dage)} retter på disse tilbud, som ugens andre retter ikke bruger: {'; '.join(ledige)}.\n"
+            if ledige else "")
+        svar = await self._spoerg("Madplan blandet", lambda liste: instr + self._vare_tekst(liste))
+        nye = list(svar.get("retter") or [])[: len(ai_dage)]
+        if len(nye) < len(ai_dage):
+            raise AISvarerIkke(f"AI gav kun {len(nye)} af {len(ai_dage)} retter")
+        nye = await self._tjek_opskrifter(nye)
+        tb = retbank.Tilbud(self.tilbud, self._laerte_tilbud())
+        for r in nye:
+            r["fra_ai"] = True
+            for i in r.get("ingredienser") or []:
+                if not i.get("basis"):  # Madplans egen matchning - aldrig AI'ens varevalg
+                    tid = tb.find(str(i.get("navn") or ""))
+                    i["vare"], i["pakke"] = (f"T:{tid}" if tid else f"S:{str(i.get('navn') or '').strip().lower()}"), 0
+        # AI'ens retter tæller med i proteinreglen: en kendt ret med samme protein en 3. gang byttes
+        for k_i, r in enumerate(kendte):
+            p = retbank.protein(r)
+            if p != "vegetar" and sum(1 for x in [*kendte, *nye] if retbank.protein(x) == p) > retbank.MAKS_SAMME_PROTEIN \
+                    and not r.get("min_ret"):
+                andre_r = [x for j, x in enumerate(kendte) if j != k_i] + nye
+                ny = await self.hass.async_add_executor_job(lambda: retbank.vaelg(
+                    [andre[k_i] if k_i < len(andre) else andre[-1]], start, self.regler, self.tilbud,
+                    [*undgaa, *(x["navn"] for x in [*kendte, *nye])], _indeholder, kr_pr=self._kr_pr(start),
+                    retter=self._laerte_retter(), laert=self._laerte_tilbud(), rettype=_rettype_uge, bonus=self._bonus(),
+                    uge=andre_r))
+                if ny:
+                    kendte[k_i] = ny[0]
+        kendt, ai = iter(kendte), iter(nye)
+        return {"retter": [next(ai) if d in ai_dage else next(kendt) for d in dage], "blandet": True}
+
+    def _samlingens_retter(self, dage: list[int], start: datetime.date, undgaa: list[str]) -> list[dict]:
+        """Ugens retter fra Madplans egen samling - plus 1-3 af familiens egne opskrifter (Mine retter), som AI'en
+        ellers tager med (kører i en executor: samlingen læses og tilbuddene slås op)."""
+        fravalgt = list(self.plan.get("fravalgt") or [])
+        hyppighed = self.regler.get("mine_hyppighed", "nogle")
+        nylig = {u.lower() for u in undgaa}
+        # "Ofte": familiens egne retter må gerne komme igen - de andre tidligst efter gentag_uger
+        mine = [m for m in self.mine_retter if m.get("aktiv", True) and (hyppighed == "ofte" or m["navn"].lower() not in nylig)
+                ] if hyppighed != "aldrig" else []
+        antal_mine = min(len(mine), len(dage) - 1, 2 if hyppighed == "ofte" else 1) if mine else 0
+        egne = random.sample(mine, antal_mine) if antal_mine > 0 else []
+        dage_samling = dage[: len(dage) - len(egne)]
+        retter = retbank.vaelg(dage_samling, start, self.regler, self.tilbud, [*undgaa, *fravalgt], _indeholder,
+                               kr_pr=self._kr_pr(start), retter=self._laerte_retter(), laert=self._laerte_tilbud(),
+                               rettype=_rettype_uge, bonus=self._bonus())
+        ud = retter + [retbank.min_ret_til_ai(m, _linjer) for m in egne]
+        random.shuffle(ud)
+        return ud
+
+    def _bonus(self) -> Callable[[dict], float]:
+        """Point til retter, der bruger det, I har (Det har vi / fryser og skab), og ugens madspild-varer."""
+        madspild = [str(t.get("navn") or "") for t in self.tilbud.values() if t.get("madspild")]
+        cache: dict[str, float] = {}
+
+        def vaerdi(navn: str) -> float:
+            if navn not in cache:
+                cache[navn] = (2.5 if self._fra_beholdning(navn, streng=True) else 0.0) + (
+                    2.0 if any(retbank.passer(navn, m) for m in madspild) else 0.0)
+            return cache[navn]
+
+        return lambda r: sum(vaerdi(str(i.get("navn") or "")) for i in r.get("ingredienser") or [] if not i.get("basis"))
+
+    def _kr_pr(self, dato: datetime.date) -> Callable[[str, str], float | None] | None:
+        """Butikkens pris pr. g/ml/stk for en ingrediens (REMA's katalog, lokalt) - til at vælge billige retter uden AI."""
+        if not self.katalog:
+            return None
+        if getattr(self, "_kr_cache", (None,))[0] is not self.katalog:
+            self._kr_cache = (self.katalog, [(vid, str(v.get("navn") or "").lower()) for vid, v in self.katalog.items()], {})
+        _, navne, cache = self._kr_cache  # huskes, til kataloget hentes igen
+
+        def kr_pr(navn: str, enhed: str) -> float | None:
+            if (navn, enhed) not in cache:
+                kr = None
+                try:
+                    # kun varer med navneordet i navnet - hurtigt nok til alle samlingens retter
+                    ord_ = re.findall(r"[a-zæøåé]{3,}", navn.lower())
+                    noegle = ord_[-1][:5] if ord_ else ""
+                    del_ = {vid: self.katalog[vid] for vid, n in navne if noegle and noegle in n}
+                    vid = soeg.find_vare(del_, navn, dato, None, True) if del_ else None
+                    v = self.katalog.get(vid) if vid else None
+                    if v and (pris := kilder.rema_pris(v, dato)) and (s_ := soeg.stoerrelse(v.get("str", ""))):
+                        kr = retbank._om(pris / s_[0], s_[1], enhed, navn)
+                except Exception:  # noqa: BLE001 - kun et skøn til valget af retter
+                    kr = None
+                if kr is None and (g := naering.gram(navn, 1.0, enhed)):
+                    # butikken har den ikke under det navn: samme skøn som på indkøbslisten (kr pr. kg)
+                    n_ = navn.lower()
+                    kr = next((v for m_, v in _SKOEN if re.search(m_, n_)), 30) / 1000 * g
+                cache[(navn, enhed)] = kr
+            return cache[(navn, enhed)]
+
+        return kr_pr
 
     async def _ai_kald(self, ai: str, opgave: str, instruktioner: str) -> dict:
         async with self._ai_laas:
@@ -2276,6 +2686,8 @@ class Madplan:
         """Kalder ai_task; prøver igen ved travlhed (503/429) og derefter en anden AI. Hvert forsøg er et kald."""
         sidste_fejl = ""
         raekke = self._ai_raekke()
+        if not raekke:
+            raise AISvarerIkke("Det kræver en AI - vælg en under Konfigurer (madplanen virker også uden)")
         for nr, ai in enumerate(raekke):
             for forsoeg in range(3 if nr == 0 else 1):
                 try:
@@ -2352,6 +2764,8 @@ class Madplan:
             vid := soeg.find_vare(self.salling, v[2:], dato, behov, kun_mad, pris=lambda e, _v: self._salling_pris(e))
         ):
             return f"N:{vid}"
+        if vid := self._laert_vare(v[2:], dato, behov, kun_mad):
+            return f"R:{vid}"  # samme vare, som AI'en valgte sidst
         if vid := soeg.find_vare(self.katalog, v[2:], dato, behov, kun_mad):
             return f"R:{vid}"
         return "S:" + v[2:].strip().lower()
@@ -3022,6 +3436,11 @@ class Madplan:
                     {"navn": navn, "str": strr, "pris": enhedspris, "tilbud": tilbud, "andel": 0.0, "basis": True},
                 )
                 f.setdefault("navne", set()).add(str(ing.get("navn") or ""))
+                if tilbud and ing["vare"].startswith("T:") and "foer" not in f:
+                    # førprisen fra avisen: det, tilbuddet sparer pr. pakke ("sparet på tilbud")
+                    t_ = (self.plan.get("tilbud") or self.tilbud).get(ing["vare"][2:]) or {}
+                    foer = t_.get("foer") or self._normal_foer(str(ing.get("navn") or ""), t_, start)
+                    f["foer"] = float(foer) if isinstance(foer, (int, float)) and foer > enhedspris else None
                 f["kostplan"] = f.get("kostplan", False) or (kostplan and not ret.get("_madpakke"))
                 f["madpakke"] = f.get("madpakke", False) or bool(ret.get("_madpakke"))
                 if not kostplan:
@@ -3034,6 +3453,8 @@ class Madplan:
                 # Uden for REMA er normalprisen kun et cirkatal.
                 f["ukendt"] = ing["vare"].startswith("S:")
                 f["anslaaet"] = self._ca(ing["vare"])
+                if f["ukendt"] and mgd and enhed:
+                    f.setdefault("_mgd", {})[enhed] = f.get("_mgd", {}).get(enhed, 0.0) + mgd
                 f["basis"] = f["basis"] and _basis(ing)
                 f["madspild_udsolgt"] = f.get("madspild_udsolgt") or bool(ing.get("madspild_udsolgt"))
                 if ing["vare"].startswith("H:"):
@@ -3044,7 +3465,10 @@ class Madplan:
                     continue
                 f["reserve"] = f.get("reserve") or ing.get("reserve")
                 if not _basis(ing) and (pakke > 0 or ing.get("pakke_ukendt")):
-                    andel = 1.0 if ing.get("pakke_ukendt") else mgd / pakke
+                    # Ukendt pakning: 1 til første ret, så rækker en pakke til ca. tre retter - ugen samlet, ikke 1 pr. dag
+                    andel = (1.0 if not f.get("_ukendt_n") else 1 / 3) if ing.get("pakke_ukendt") else mgd / pakke
+                    if ing.get("pakke_ukendt"):
+                        f["_ukendt_n"] = f.get("_ukendt_n", 0) + 1
                     f["andel"] += andel
                     if not kostplan:
                         f["aftensmad_andel"] += andel
@@ -3063,9 +3487,14 @@ class Madplan:
         skjult = set() if ny else {v["key"] for v in self.plan.get("varer", []) if v.get("skjult")}
         varer = []
         for key, f in forbrug.items():
+            if f.get("ukendt") and not f["basis"] and (skoen := _skoen(f["navn"], f.get("_mgd") or {})):
+                # Butikken har den ikke under det navn: en anslået pris (ca.), så ugens total ikke bliver for lav
+                # (stadig "ukendt" i butikken - opskriften siger, at den ikke er på listen under det navn)
+                f.update(anslaaet=True, pris=skoen, andel=1.0, skoen=True)
             antal = 1 if f["basis"] else max(1, math.ceil(f["andel"] - 0.15))
-            # Sikkerhedsgrænse: en enkelt vare til en uges aftensmad er aldrig 400 pakker.
-            if antal > MAKS_PAKKER:
+            # Sikkerhedsgrænse: kun når mængden ikke passer til det, retterne skal bruge (fx en forkert pakningsstørrelse).
+            # Er pakken kendt, er antallet ugens rigtige behov (22 peberfrugter til 4 retter er ikke en fejl).
+            if antal > MAKS_PAKKER and _usandsynlig(f, antal, self.personer):
                 _LOGGER.warning("Usandsynlig mængde af %s (%s pakker) - sat til %s", f["navn"], antal, MAKS_PAKKER)
                 f["for_mange"] = True
                 antal = MAKS_PAKKER
@@ -3077,8 +3506,10 @@ class Madplan:
                     "antal": antal,
                     "pris": round(antal * f["pris"], 2),
                     "tilbud": f["tilbud"],
+                    "sparet_tilbud": round(antal * (f["foer"] - f["pris"]), 2) if f.get("foer") else 0.0,
                     "anslaaet": f.get("anslaaet", False),
                     "ukendt": f.get("ukendt", False),
+                    "skoen": f.get("skoen", False),  # anslået pris for en vare, butikken ikke har under det navn
                     "basis": f["basis"],
                     "for_mange": f.get("for_mange", False),
                     "hjemme": True if f.get("beholdning") else gamle.get(key, f["basis"] and not self._mangler(f["navn"])),
@@ -3108,13 +3539,15 @@ class Madplan:
             if v.get("kostplan"):
                 f = forbrug[v["key"]]
                 andel = f.get("aftensmad_andel")
-                antal = min(MAKS_PAKKER, max(1, math.ceil(andel - 0.15))) if andel is not None else 0
+                antal = min(v["antal"], max(1, math.ceil(andel - 0.15))) if andel is not None else 0
                 v["aftensmad_pris"] = round(antal * f["pris"], 2)
         varer += self._del_madspild(varer, forbrug, start)
         # I butikkens rækkefølge (kategori.py): frugt og grønt, brød, kød, mejeri, kolonial, frost
         varer.sort(key=lambda v: (v["basis"], bool(v.get("butik")), kategori.raekkefoelge(v["navn"]), not v["tilbud"], v["navn"]))
         self.plan["varer"] = varer
         self.plan["personer"] = n
+        # Sparet på tilbud: avisens førpris minus tilbudsprisen for de varer, ugens aftensmad køber
+        self.plan["sparet_tilbud"] = round(sum(v.get("sparet_tilbud") or 0 for v in varer if not v.get("hjemme") and not v.get("madpakke")))
         # Tilbuddene skal købes, før det første af dem udløber.
         brugt = {k[2:] for k in forbrug if k.startswith("T:") and not k.startswith("T:madspild-")}
         self.plan["handl_senest"] = min((t["til"] for k, t in self.tilbud.items() if k in brugt and t.get("til")), default=None)
@@ -3213,7 +3646,8 @@ class Madplan:
 
     def _seneste_retter(self, start: str) -> list[str]:
         navne: list[str] = []
-        for uge in self.historik[-(UNDGAA_UGER + 1) :]:
+        uger = max(2, min(12, int(self.regler.get("gentag_uger") or UNDGAA_UGER)))
+        for uge in self.historik[-(uger + 1) :]:
             if uge.get("start") != start:
                 navne += uge.get("retter", [])
         return navne
@@ -3223,12 +3657,41 @@ class Madplan:
         h.append(
             {
                 "start": self.plan["start"],
+                "sparet_tilbud": self.plan.get("sparet_tilbud") or 0,  # til "sparet i alt denne måned"
                 "retter": [
                     r.get("navn", "") for r in self.plan["retter"] if not r.get("fjernet") and r.get("rester_fra") is None
                 ],
             }
         )
         self.historik = h[-HISTORIK_UGER:]
+
+    def _normal_foer(self, navn: str, t: dict, dato: datetime.date) -> float | None:
+        """Tilbudsvarens normalpris, når avisen ikke har en førpris (de fleste af REMA's tilbud): samme slags vare i
+        butikkens katalog til almindelig pris (ikke kampagne), regnet om til tilbuddets størrelse. Kun når de kan
+        sammenlignes (samme enhed), og aldrig mere end dobbelt så dyr - så er det nok en anden vare."""
+        if not self.katalog or not navn or not t.get("pris"):
+            return None
+        try:
+            vid = soeg.find_vare(self.katalog, navn, dato, None, True)
+        except Exception:  # noqa: BLE001 - kun til "sparet"
+            return None
+        v = self.katalog.get(vid) if vid else None
+        if not v:
+            return None
+        normal = [p_["pris"] for p_ in v.get("priser") or [] if p_.get("pris") and not p_.get("kampagne")]
+        s_t, s_v = soeg.stoerrelse(t.get("str", "")), soeg.stoerrelse(v.get("str", ""))
+        if not normal or not s_t or not s_v or s_t[1] != s_v[1] or not s_v[0]:
+            return None
+        foer = float(normal[0]) / s_v[0] * s_t[0]
+        return round(foer, 2) if float(t["pris"]) < foer <= 2 * float(t["pris"]) else None
+
+    def sparet_maaned(self, dato: datetime.date | None = None) -> int:
+        """Sparet på tilbud i ugerne, der begynder i denne måned (gemt med historikken, så det overlever genstart)."""
+        m = (dato or dt_util.now().date()).strftime("%Y-%m")
+        uger = {u.get("start"): u.get("sparet_tilbud") or 0 for u in self.historik if str(u.get("start", "")).startswith(m)}
+        if str(self.plan.get("start", "")).startswith(m):
+            uger[self.plan["start"]] = self.plan.get("sparet_tilbud") or 0  # denne uge med den nyeste udregning
+        return round(sum(uger.values()))
 
 
 def _maengde(strr: Any) -> tuple[float, str] | None:
@@ -3380,6 +3843,17 @@ def _rettype(ret: dict) -> str | None:
     return None
 
 
+def _rettype_uge(ret: dict) -> str | None:
+    """Som _rettype, men pasta tæller også, når den kun står i varerne ("Carbonara med laks" er en pastaret)."""
+    if t := _rettype(ret):
+        return t
+    ord_, undtag = RETTYPER["pasta"]
+    if any(not i.get("basis") and allergener.find(str(i.get("navn") or "").lower(), ord_, undtag)
+           for i in ret.get("ingredienser") or []):
+        return "pasta"
+    return None
+
+
 def beholdning_vare(linje: Any) -> str:
     """"10 kg hakket oksekød" / "hakket oksekød, 10 kg" -> "hakket oksekød"."""
     t = re.sub(r"\s+", " ", str(linje or "")).strip().lower()
@@ -3453,7 +3927,48 @@ def _rest(antal: int, f: dict) -> dict | None:
             "vaerdi": round(andel * f.get("pris", 0.0), 2)}
 
 
+# Anslåede priser (kr pr. kg/l eller stk), når butikken ikke har varen under det navn
+_SKOEN = [
+    (r"laks|torsk|fisk|rejer|sej|rødspætte|tun", 160), (r"kød|fars|hak|okse|gris|svin|kalv|lam|kylling|kalkun|bacon|pølse|skinke", 110),
+    (r"tofu|plante|halloumi|ost|parmesan|feta", 90), (r"syltetøj|tyttebær|sauce|pesto|dressing|paste|pasta", 50),
+]
+
+
+_PORTIONER = [
+    (re.compile(r"kylling|okse|svin|gris|kalv|lam|hakket|laks|torsk|sej|rejer|fisk|kalkun|bøf|filet|mørbrad|nakke|koteletter", re.I), (100, 150)),
+    (re.compile(r"\bris\b|jasminris|basmati|risottoris|sushiris", re.I), (60, 80)),
+    (re.compile(r"pasta|spaghetti|penne|fusilli|makaroni|linguine|tagliatelle|lasagneplader", re.I), (75, 100)),
+    (re.compile(r"^(nye )?kartofler$", re.I), (200, 300)),
+]
+
+
+def _normal_portion(navn: str) -> tuple[int, int] | None:
+    """Normal mængde pr. person i gram for de vigtigste varetyper - ellers None (så rettes mængden ikke)."""
+    n = (navn or "").strip()
+    return next((g for m, g in _PORTIONER if m.search(n)), None)
+
+
+def _usandsynlig(f: dict, antal: int, personer: int) -> bool:
+    """Er antallet en fejl? Med en kendt pakke er det ugens summerede behov - kun absurde mængder pr. person (over
+    4 kg/l eller 25 stk om ugen) er en fejl. Uden kendt pakke (1 pr. ret) gælder grænsen altid."""
+    pakke = f.get("pakke")
+    if not pakke or f.get("_ukendt_n"):
+        return True
+    pr_person = antal * float(pakke) / max(1, personer)
+    return pr_person > (25 if f.get("enhed") == "stk" else 4000)
+
+
+def _skoen(navn: str, mgd: dict[str, float]) -> float | None:
+    """Et forsigtigt skøn over ugens forbrug af en vare uden pris (mindst 10 kr)."""
+    n = (navn or "").lower()
+    pr_kg = next((kr for m, kr in _SKOEN if re.search(m, n)), 30)
+    kr = mgd.get("g", 0) / 1000 * pr_kg + mgd.get("ml", 0) / 1000 * 25 + mgd.get("stk", 0) * 8
+    return round(max(10.0, kr)) if mgd else None
+
+
 def pris_tekst(v: dict, decimaler: int = 2) -> str:
+    if v.get("ukendt") and v.get("skoen") and v.get("pris"):
+        return f"ca. {v['pris']:.{decimaler}f} kr (anslået)"
     if v.get("ukendt"):
         return "pris ukendt"
     return f"{'ca. ' if v.get('anslaaet') else ''}{v['pris']:.{decimaler}f} kr"

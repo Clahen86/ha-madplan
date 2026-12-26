@@ -6,7 +6,11 @@
 
 [![Validate](https://github.com/Clahen86/ha-madplan/actions/workflows/validate.yml/badge.svg)](https://github.com/Clahen86/ha-madplan/actions/workflows/validate.yml)
 
-Ugens aftensmad ud fra ugens tilbud – med opskrifter, indkøbsliste og priser. Madplan bruger den AI, du allerede har i Home Assistant, og virker med 14 danske kæder.
+Ugens aftensmad ud fra ugens tilbud – med opskrifter, indkøbsliste og priser. Virker med 14 danske kæder, og **du behøver ingen AI**: Madplan har sine egne ca. 400 retter. Har du en AI i Home Assistant, får du nye retter hver uge.
+
+**Kom i gang på et minut:** installer → vælg butik → svar på tre spørgsmål → madplanen er klar.
+
+<p align="center"><img src="docs/kom-i-gang.gif" alt="Første gang: butik, antal personer, det I ikke spiser og hvordan retterne vælges - så er ugens madplan klar med opskrifter" width="320"></p>
 
 <p align="center"><img src="docs/funktioner.jpg" alt="Ugens plan, opskrifter, indkøb og familiens regler" width="100%"></p>
 
@@ -14,6 +18,8 @@ Ugens aftensmad ud fra ugens tilbud – med opskrifter, indkøbsliste og priser.
 
 ## Det kan den
 
+- **Virker uden AI**: Madplans egne ca. 400 retter (dansk, italiensk, asiatisk, mexicansk, indisk og mere), skrevet til Madplan og mærket vegetar, vegansk, glutenfri, laktosefri, nøddefri, uden fisk og uden svinekød. Planen vælger de retter, hvis varer er på tilbud i ugens avis, og følger jeres regler. Med en AI får I nye retter hver uge – og svarer AI'en ikke (fx brugt dagskvoten), laves planen af Madplans egne retter i stedet for slet ikke.
+- **Sparet på tilbud**: kan avisen se førprisen, viser Madplan, hvor meget I sparer på tilbuddene denne uge og i alt i måneden.
 - **Ugens madplan**, bygget på tilbuddene i den butik, du vælger. Ny plan kommer automatisk lørdag kl. 10. Laves den midt på ugen, planlægges kun fra i dag til lørdag.
 - **Flere butikker**: én plan pr. kæde, og du kan sammenligne dem. Den billigste bliver markeret.
 - **Handl i to butikker** (valgfrit): ligger fx REMA og Netto tæt, kan planen også bruge tilbud fra op til 2 andre kæder (Regler → *Handler også i*). Er samme vare mindst 10 % billigere pr. kg i en anden butik, flyttes den dertil – men kun hvis der skal købes mindst 3 varer i butikken (kan ændres under Regler), så du ikke går derhen for én vare. Indkøbslisten deles op pr. butik.
@@ -41,7 +47,7 @@ Ugens aftensmad ud fra ugens tilbud – med opskrifter, indkøbsliste og priser.
 - **Tø op-påmindelse** (valgfrit, under Regler): bruger morgendagens ret kød eller fisk fra *Det har vi*, kommer der en besked kl. 18: "Tag hakket oksekød op af fryseren".
 - **Indkøbslisten i butikkens rækkefølge**: frugt og grønt, brød, kød og fisk, mejeri, kolonial og til sidst frost.
 - **Eget punkt i sidemenuen**, der virker som en app – også på en lille telefonskærm. Fanerne i toppen kan rulles sidelæns på telefonen. Tre designs og frit valg af farve.
-- **Send indkøbslisten** til en to-do-liste i Home Assistant eller som mail – også til flere modtagere (fx begge telefoner).
+- **Send indkøbslisten** til den liste, I bruger i forvejen – Bring!, Google Keep, Todoist eller Home Assistants egen – eller som mail, også til flere modtagere. Slå *Send automatisk* til, så kommer ugens varer på listen af sig selv, når madplanen er lavet.
 
 <p align="center">
   <img src="docs/en-ret.png" alt="Én ret: det I har i køleskabet, retten, hvad der skal købes, og knapper til listen, REMA-appen og mail" width="260">
@@ -57,7 +63,7 @@ REMA 1000, Netto, føtex, Bilka, Lidl, 365discount, Kvickly, SuperBrugsen, Brugs
 ## Krav
 
 - Home Assistant 2025.8 eller nyere.
-- En **AI Task**-enhed, fx fra Google Generative AI (Gemini), OpenAI eller Anthropic. 👉 **[Guide: sæt gratis AI op med Gemini](docs/guide-ai.md)**
+- Valgfrit: en **AI Task**-enhed, fx fra Google Generative AI (Gemini), OpenAI eller Anthropic. Uden en bruger Madplan sine egne retter. 👉 **[Guide: sæt gratis AI op med Gemini](docs/guide-ai.md)**
 
 ### Kan det gøres gratis?
 
@@ -89,8 +95,8 @@ Kopier mappen `custom_components/madplan` til `config/custom_components/` og gen
 ## Opsætning
 
 1. Gå til **Indstillinger → Enheder og tjenester → Tilføj integration** og vælg **Madplan**.
-2. Vælg butik og AI Task-enhed. Du kan også vælge en to-do-liste og en notify-tjeneste til mail – 👉 **[Guide: få listen på mail](docs/guide-mail.md)**.
-3. Den første madplan bliver lavet med det samme. Åbn **Madplan** i sidemenuen.
+2. Vælg butik. AI Task-enhed, indkøbsliste og notify-tjeneste til mail er valgfri – 👉 **[Guide: få listen på mail](docs/guide-mail.md)**.
+3. Åbn **Madplan** i sidemenuen, sig hvor mange I er og om der er noget, I ikke spiser – og tryk **Lav min madplan**.
 
 Tilføj flere butikker ved at tilføje integrationen igen, eller tryk på butiksikonet øverst i Madplan.
 
@@ -163,7 +169,7 @@ For hver butik:
 | `madplan.ny_plan` | Ny plan (alle butikker, hvis `entity_id` udelades). |
 | `madplan.byt_ret` / `madplan.fjern_ret` | Byt eller fjern én dags ret (`dag`: 1 = søndag … 7 = lørdag). |
 | `madplan.dag_personer` | Antal personer én dag (0 = som resten af ugen). |
-| `madplan.dag_kok` | Hvem laver mad én dag: `kok: person.silas` eller et navn ("" = ingen). |
+| `madplan.dag_kok` | Hvem laver mad én dag: `kok: person.oscar` eller et navn ("" = ingen). |
 | `madplan.rester` | Lav én dags ret til 2 dage (`til: false` fortryder). |
 | `madplan.auto_plan` | Automatisk lørdagsplan til/fra for en butik (`til: false`). |
 | `madplan.ekstra_butikker` | Andre kæder, planen også må bruge tilbud fra, fx `butikker: ["netto"]`. |

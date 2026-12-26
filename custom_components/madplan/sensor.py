@@ -79,6 +79,16 @@ class MadplanSensor(MadplanEntity, SensorEntity):
 
         info = self.madplan.butik_info
         return {
+            "sparet_tilbud": p.get("sparet_tilbud") or 0,  # sparet på tilbud denne uge (førpris minus tilbudspris)
+            "sparet_maaned": self.madplan.sparet_maaned(),
+            "fra_samlingen": bool(p.get("fra_samlingen")),  # lavet af Madplans egne retter
+            "har_ai": self.madplan.har_ai,
+            # Hvordan retterne vælges (uden / blandet / ai), om familien har valgt det, og AI'ens tjek af planen
+            "kilde": self.madplan.kilde,
+            "kilde_valgt": bool(self.madplan.regler.get("kilde")) or bool(self.madplan.regler.get("kilde_senere")),
+            "plan_kilde": p.get("kilde"),
+            "ai_tjek_til": self.madplan.ai_tjek_til,
+            "ai_tjek": p.get("ai_tjek"),
             "butik": self.madplan.butik_navn,
             "butik_logo": info.get("logo"),
             "butik_farve": info.get("farve"),

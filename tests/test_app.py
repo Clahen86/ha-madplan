@@ -31,13 +31,13 @@ async def test_appen_ser_planen_og_kan_kun_krydse_af(hass: HomeAssistant, hass_c
     links = await _klar(hass)
     m, eid = await lav_madplan(hass)
     datter, datter_eid = await lav_madplan(hass, profil="datter", butik="netto")
-    token = (await links.async_opret("Silas", ""))["token"]
+    token = (await links.async_opret("Oscar", ""))["token"]
     client = await hass_client_no_auth()
 
     r = await client.get(f"/api/madplan/app/{token}/data")
     assert r.status == 200
     d = await r.json()
-    assert d["navn"] == "Silas" and eid in d["states"] and datter_eid not in d["states"]  # kun egen profil
+    assert d["navn"] == "Oscar" and eid in d["states"] and datter_eid not in d["states"]  # kun egen profil
     assert "profiler" not in d["states"][eid]["attributes"]  # ingen HA-bruger-id'er
     assert all(x in d["states"] for x in d["states"][eid]["attributes"]["dag_entiteter"])
     varer = d["todo"]["todo.madplan_rema1000_varer"]
@@ -119,7 +119,7 @@ async def test_voksenlink_styrer_ugens_plan_men_ikke_resten(hass: HomeAssistant,
     links = await _klar(hass)
     m, eid = await lav_madplan(hass)
     _, datter_eid = await lav_madplan(hass, profil="datter", butik="netto")
-    hass.states.async_set("person.silas", "home", {"friendly_name": "Silas", "user_id": "hemmelig"})
+    hass.states.async_set("person.oscar", "home", {"friendly_name": "Oscar", "user_id": "hemmelig"})
     kald = []
 
     async def fang(call):
@@ -128,19 +128,19 @@ async def test_voksenlink_styrer_ugens_plan_men_ikke_resten(hass: HomeAssistant,
     for navn in ("dag_kok", "ny_plan", "gem_regler", "auto_plan"):
         hass.services.async_register("madplan", navn, fang)
     voksen = (await links.async_opret("Mor", "", "voksen"))["token"]
-    barn = (await links.async_opret("Silas", ""))["token"]
+    barn = (await links.async_opret("Oscar", ""))["token"]
     client = await hass_client_no_auth()
 
     d = await (await client.get(f"/api/madplan/app/{voksen}/data")).json()
-    assert d["rolle"] == "voksen" and d["states"]["person.silas"]["attributes"] == {"friendly_name": "Silas"}
-    assert "person.silas" not in (await (await client.get(f"/api/madplan/app/{barn}/data")).json())["states"]
+    assert d["rolle"] == "voksen" and d["states"]["person.oscar"]["attributes"] == {"friendly_name": "Oscar"}
+    assert "person.oscar" not in (await (await client.get(f"/api/madplan/app/{barn}/data")).json())["states"]
 
     async def post(token, domain, service, data):
         return await client.post(f"/api/madplan/app/{token}/kald", json={"domain": domain, "service": service, "data": data})
 
-    assert (await post(voksen, "madplan", "dag_kok", {"entity_id": eid, "dag": 1, "kok": "person.silas"})).status == 200
+    assert (await post(voksen, "madplan", "dag_kok", {"entity_id": eid, "dag": 1, "kok": "person.oscar"})).status == 200
     assert (await post(voksen, "madplan", "gem_regler", {"entity_id": eid, "fri_dage": [5]})).status == 200
-    assert kald == [("dag_kok", {"entity_id": eid, "dag": 1, "kok": "person.silas"}), ("gem_regler", {"entity_id": eid, "fri_dage": [5]})]
+    assert kald == [("dag_kok", {"entity_id": eid, "dag": 1, "kok": "person.oscar"}), ("gem_regler", {"entity_id": eid, "fri_dage": [5]})]
     # Ikke reglerne, ikke andre handlinger, ikke en anden profils plan, ikke andre domæner - og aldrig fra et børnelink
     assert (await post(voksen, "madplan", "gem_regler", {"entity_id": eid, "budget": 1})).status == 403
     assert (await post(voksen, "madplan", "auto_plan", {"entity_id": eid, "til": True})).status == 403

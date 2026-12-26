@@ -15,6 +15,7 @@ from .const import (
     BUTIKKER,
     CONF_AI_ENTITY,
     CONF_BUTIK,
+    CONF_AUTO_LISTE,
     CONF_INDKOBSLISTE,
     CONF_NOTIFY,
     CONF_PROFIL,
@@ -29,8 +30,10 @@ from .const import (
 )
 
 INDSTILLINGER = {
-    vol.Required(CONF_AI_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="ai_task")),
+    # Valgfri: uden AI laves madplanen af Madplans egne retter (retbank.py); med AI kommer der nye retter hver uge.
+    vol.Optional(CONF_AI_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="ai_task")),
     vol.Optional(CONF_INDKOBSLISTE): selector.EntitySelector(selector.EntitySelectorConfig(domain="todo")),
+    vol.Optional(CONF_AUTO_LISTE, default=False): selector.BooleanSelector(),
     # Én eller flere, fx notify.madplan_mail og begge telefoner.
     vol.Optional(CONF_NOTIFY): selector.TextSelector(selector.TextSelectorConfig(multiple=True)),
 }

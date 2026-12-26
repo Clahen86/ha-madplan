@@ -118,6 +118,7 @@ async def hent_tilbud(hass: HomeAssistant, dealer: str, start: datetime.date, sl
                 pieces = (q.get("pieces") or {}).get("from") or 1
                 navn = o.get("heading", "").strip()
                 pris = (o.get("pricing") or {}).get("price")
+                foer = (o.get("pricing") or {}).get("pre_price")  # avisens førpris - til "sparet på tilbud"
                 strr = f"{pieces} x {size} {unit}" if pieces and pieces > 1 else f"{size or ''} {unit}".strip()
                 # Samme vare i flere aviser (fx én avis pr. butik hos ABC Lavpris) tælles én gang.
                 if (navn, pris, strr) in set_foer:
@@ -126,6 +127,7 @@ async def hent_tilbud(hass: HomeAssistant, dealer: str, start: datetime.date, sl
                 tilbud[o["id"]] = {
                     "navn": navn,
                     "pris": pris,
+                    "foer": foer if isinstance(foer, (int, float)) and pris and foer > pris else None,
                     "str": strr,
                     "billede": (o.get("images") or {}).get("view") or (o.get("images") or {}).get("thumb"),
                     "til": dt_util.as_local(o_til).date().isoformat(),

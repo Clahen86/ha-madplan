@@ -5,13 +5,15 @@
         "title": "Madplan",
         "description": "Vælg butik. Du kan tilføje flere butikker bagefter og sammenligne.",
         "data": {
-          "ai_entity": "AI-agent (ai_task)",
+          "ai_entity": "AI-agent (valgfri - uden den bruges Madplans egne retter)",
           "butik": "Butik",
           "indkobsliste": "Indkøbsliste (valgfri)",
+          "auto_liste": "Send automatisk, når en ny madplan er lavet",
           "notify_service": "Notify-service til mail (valgfri)"
         },
         "data_description": {
-          "indkobsliste": "Manglende varer lægges på denne liste, når du sender indkøbslisten.",
+          "indkobsliste": "Fx Bring!, Google Keep, Todoist eller Home Assistants egen indkøbsliste. Manglende varer lægges på listen i butikkens rækkefølge, når du sender indkøbslisten.",
+          "auto_liste": "Så kommer ugens varer på listen af sig selv - du skal ikke trykke Send.",
           "notify_service": "Én eller flere, fx notify.madplan_mail og notify.mobile_app_… til begge telefoner i husstanden.",
           "butik": "Tilbud hentes fra eTilbudsavis. Uden for REMA 1000 er priser på varer, der ikke er på tilbud, et cirkatal."
         }
@@ -34,15 +36,17 @@
       "init": {
         "title": "Madplan",
         "data": {
-          "ai_entity": "AI-agent (ai_task)",
+          "ai_entity": "AI-agent (valgfri - uden den bruges Madplans egne retter)",
           "indkobsliste": "Indkøbsliste (valgfri)",
+          "auto_liste": "Send automatisk, når en ny madplan er lavet",
           "notify_service": "Notify-service til mail (valgfri)",
           "salling_noegle": "Salling Group-nøgle (valgfri)",
           "rema_email": "REMA-konto: e-mail",
           "rema_kode": "REMA-konto: kodeord"
         },
         "data_description": {
-          "indkobsliste": "Manglende varer lægges på denne liste, når du sender indkøbslisten.",
+          "indkobsliste": "Fx Bring!, Google Keep, Todoist eller Home Assistants egen indkøbsliste. Manglende varer lægges på listen i butikkens rækkefølge, når du sender indkøbslisten.",
+          "auto_liste": "Så kommer ugens varer på listen af sig selv - du skal ikke trykke Send.",
           "notify_service": "Én eller flere, fx notify.madplan_mail og notify.mobile_app_… til begge telefoner i husstanden.",
           "salling_noegle": "Kun Netto, føtex og Bilka: rigtige priser fra din egen butik i stedet for ca.-priser. Gratis nøgle fra developer.sallinggroup.dev – se README.",
           "rema_email": "Valgfrit: send indkøbslisten til REMA 1000-appen. Uofficielt – kan holde op med at virke, hvis REMA ændrer deres side.",

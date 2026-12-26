@@ -105,7 +105,7 @@ async def test_kostplan_dag_og_indkoeb(hass) -> None:
 async def test_kostplan_fejl_ved_ny_uge_og_et_kald_ved_genforsoeg(hass) -> None:
     m, _ = await lav_madplan(hass)
     hass.config_entries.async_update_entry(m.entry, options={CONF_AI_ENTITY: "ai_task.test"})
-    await m.async_gem_regler({"kostplan": [ANNA, BO], "fri_dage": [6]})
+    await m.async_gem_regler({"kostplan": [ANNA, BO], "fri_dage": [6], "kilde": "ai", "ai_tjek": False})  # kun AI, uden tjek
     start = m.handledag()
     kald = []
 

@@ -83,6 +83,35 @@ _UDTRYK = {
     "hakket gris og kalv": "hk. gris & kalv",
     "hakket kalve- og flæskekød": "hk. gris & kalv",
     "oksekød i tern": "ungkvæg i tern",
+    # Rå oksekød - aldrig "Cupnudler oksekød" eller oksebouillon
+    "oksekød": "ungkvæg i tern",
+    "kyllingebryst": ("kyllingebrystfilet", "kyllingebryst"),
+    "æg": ("skrabeæg", "æg"),  # almindelige æg - ikke økologiske til dobbelt pris (medmindre I vil have øko)
+    "oksekød i strimler": "ungkvæg i tern",
+    "svinekød i strimler": ("nakkekoteletter", "koteletter"),
+    "svinekød i tern": ("nakkekoteletter", "koteletter"),
+    "svinekød": ("nakkekoteletter", "koteletter"),
+    "oksekød i skiver": "ungkvæg i tern",
+    "oksegullasch": "ungkvæg i tern",
+    "grydekød": "ungkvæg i tern",
+    # REMA skriver "Hk. gris & kalv" - også grise/svine og kalv/kalve
+    "hakket grise- og kalvekød": "hk. gris & kalv",
+    "hakket svine- og kalvekød": "hk. gris & kalv",
+    "hakket svine og kalvekød": "hk. gris & kalv",
+    "hakket grise og kalvekød": "hk. gris & kalv",
+    "hakket kalve- og grisekød": "hk. gris & kalv",
+    "hakket kalv og gris": "hk. gris & kalv",
+    "hakket svinekød": ("hk. grisekød", "hakket grisekød"),
+    "hakket grisekød": ("hk. grisekød", "hakket grisekød"),
+    # Plantefars hedder "plantehak" hos REMA
+    "plantefars": ("plantehak", "plantefars"),
+    "vegansk fars": ("plantehak", "plantefars"),
+    "vegetarfars": ("plantehak", "plantefars"),
+    "plantebaseret hakket": ("plantehak", "plantefars"),
+    "plantebaseret fars": ("plantehak", "plantefars"),
+    "tyttebærsyltetøj": ("tyttebær", "tyttebærsyltetøj"),
+    "tyttebær": ("tyttebær", "tyttebærsyltetøj"),
+    "tranebærsyltetøj": ("tyttebær", "tranebær"),
     "svinekoteletter": "koteletter",
     "ægnudler": "nudler",
     "skyr": "skyr naturel",
@@ -128,7 +157,12 @@ _BASISVARER = (
 _ANDEN_RET = (
     "salat", "suppe", "sauce", "dressing", "pizza", "horn", "sandwich", "tærte", "chips", "snack", "pålæg",
     "postej", "paté", "instant", "burger", "nuggets", "smørepålæg", "spread",
+    # Smag eller del af en anden vare: "Cupnudler oksekød", "Oksebouillon", "Hundemad m/okse", "Pastaret m/kalv"
+    "nudler", "bouillon", "fond", "terninger", "mad", "foder", "godbid", "kiks", "sticks", "strips", "stick",
+    "ret", "retter", "spegepølse", "pastrami", "sovs", "grød", "drik",
 )
+# Søgeord, hvor kun det præcise navn må bruges - hovedordet alene rammer en anden vare
+_KUN_PRAECIS = {"garam masala", "tandoori krydderi", "tandoori masala", "chiliflager", "stødt spidskommen", "stjerneanis"}
 _FARVER = {"rød", "røde", "grøn", "grønne", "sort", "sorte", "hvid", "hvide", "gul", "gule", "brun", "brune"}
 
 
@@ -177,7 +211,7 @@ def _ord(tekst: str) -> list[str]:
 
 def _passer(t: str, w: str) -> int | None:
     """0 = samme ord (evt. bøjet), 1 = sidste led i et sammensat ord (piskefløde), None = nej."""
-    if w == t or any(w == t + b or (len(w) >= 3 and t == w + b) for b in _BOEJNING):
+    if w == t or any(w == t + b or (len(w) >= 4 and t == w + b) for b in _BOEJNING):
         return 0
     if len(t) >= 3 and w.endswith(t):
         return 1
@@ -223,11 +257,14 @@ _STK_VAEGT = {
     "kotelet": 150, "koteletter": 150, "schnitzel": 150, "kyllingelår": 200, "kyllingeinderfilet": 40,
     "kyllingeinderfileter": 40, "baguette": 300, "flutes": 150, "pitabrød": 70, "naanbrød": 130,
     "andelår": 210, "andebryst": 350, "lår": 200, "overlår": 120, "underlår": 100,
+    "søde kartofler": 350, "sød kartoffel": 350, "cherrytomat": 15, "cherrytomater": 15, "blommetomater": 20, "snacktomater": 15, "champignon": 20, "champignoner": 20,
 }
 
 
 def stk_vaegt(navn: str) -> float | None:
     """Gram pr. stk ud fra ingrediensens navn - også sidste led i sammensatte ord ("rødspættefilet" -> filet)."""
+    if (hel := (navn or "").lower().strip()) in _STK_VAEGT:
+        return _STK_VAEGT[hel]  # "søde kartofler" er ikke 100 g som kartofler
     for o in reversed(_ord(navn)):
         if o in _STK_VAEGT:
             return _STK_VAEGT[o]
@@ -255,7 +292,7 @@ def _noegle(navn: str) -> str:
 
 # Undertitlen afslører en anden slags vare end navnet ("Citron" / "CHEASY, YOGHURT").
 _ANDEN_TYPE = re.compile(
-    r"\b(yoghurt|skyr|is|drik|juice|saft|sauce|dressing|chips|snack|suppe|dessert|kage|smoothie|marmelade|slik)\b",
+    r"\b(yoghurt|skyr|is|drik|juice|saft|sauce|dressing|chips|snack|suppe|dessert|kage|smoothie|marmelade|slik|ipa|øl|pilsner|vin)\b",
     re.IGNORECASE,
 )
 # Varianter af samme vare - den almindelige udgave foretrækkes ("Hakkede tomater" frem for "M/CHILI").
@@ -410,15 +447,26 @@ def find_vare(
         for vid, v in katalog.items()
         if _noegle(v["navn"]) == noegle and not _stykvare(v["str"]) and _passer_type(soegeord, v)
     ]
+    if praecis and behov:
+        # "Letmælk" (250 ml) står præcis, men "Letmælk 1,5%" (1 l) dækker ugen billigere: samme vare + tal/procent
+        praecis += [vid for vid, v in katalog.items() if vid not in praecis and not _stykvare(v["str"])
+                    and _noegle(v["navn"]).startswith(noegle + " ") and _passer_type(soegeord, v)
+                    and all(w in ("fedt", "øko", "økologisk") for w in re.findall(r"[a-zæøåé]+", _noegle(v["navn"])[len(noegle):]))]
     if praecis and (vid := _billigst(katalog, praecis, soegeord, behov, pris, maks)):
-        return vid
+        if not behov or not _pris_for(1.0, katalog[vid]["str"], behov)[0]:
+            return vid
+        reserve = vid  # kun en portionspakke (120 g kyllingebryst til 1 kg): søg bredere, ellers denne
+    else:
+        reserve = None
+    if _noegle(soegeord) in _KUN_PRAECIS:
+        return reserve  # fx "garam masala" er ikke "Tikka masala"-sauce
     # Faste oversættelser er lavet til REMA's navne; i andre kataloger kan det oprindelige ord passe bedre,
     # så alle bud prøves, og det bedste match vinder (oversættelsen ved lige godt match).
     oversat = _UDTRYK.get(" ".join((soegeord or "").lower().split()), ())
     bud = [*([oversat] if isinstance(oversat, str) else oversat), soegeord]
     ordlister = [o for o in ([_SYNONYM.get(w, w) for w in _ord(b) if w not in _FYLD] or _ord(b) for b in bud) if o]
     if not ordlister:
-        return None
+        return reserve
     # Først alle ord, derefter kun hovedordet: det sidste ("friske champignon" -> "champignon"),
     # medmindre det er et bredt ord som "krydderi" - så det første.
     # Det oprindelige ord får 1 strafpoint, når der findes en oversættelse - den er testet mod REMA.
@@ -444,13 +492,19 @@ def find_vare(
                 # "hakket kylling" må ikke blive til en hel kylling.
                 if runde is hoveder and "hakket" in alle_ord and not {"hakket", "hakkede"} & set(navn):
                     continue
+                if (m_ := next((n for n, w in enumerate(navn) if w in ("m", "med")), None)) is not None \
+                        and any(w not in alle_ord and w not in _NEUTRAL for w in navn[m_ + 1:]):
+                    continue  # "Kyllingebryst m/bbq", "Nudler m/oksesmag": smagt til - ikke råvaren
+                if runde is hoveder and (i_ := next((n for n, w in enumerate(navn) if w == "i"), None)) is not None \
+                        and all(_passer(forsoeg[0], w) is None for w in navn[:i_]):
+                    continue  # "brun sovs" er ikke "Hakkebøf i sovs" - hovedordet står kun efter "i"
                 if (s := _score(forsoeg, navn)) is not None and s + ekstra < point.get(vid, 99):
                     point[vid] = s + ekstra
         # De bedst matchende navne først; priserne slås kun op for dem.
         for s in sorted(set(point.values())):
             if vid := _billigst(katalog, [v for v, p in point.items() if p == s], soegeord, behov, pris, maks):
                 return vid
-    return None
+    return reserve
 
 
 def _billigst(
@@ -489,5 +543,7 @@ def _pris_for(pris: float, strr: str, behov: tuple[float, str] | None) -> tuple[
     if not behov or behov[0] <= 0:
         return False, pris
     if (s := stoerrelse(strr)) and s[1] == behov[1]:
+        if s[1] != "stk" and s[0] * 4 < behov[0]:
+            return True, math.ceil(behov[0] / s[0] - 0.15) * pris  # små portionspakker (250 ml mælk) til sidst
         return False, math.ceil(behov[0] / s[0] - 0.15) * pris if behov[0] > s[0] else pris
     return True, pris

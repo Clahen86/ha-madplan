@@ -6,6 +6,18 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.30.0 – 2026-12-26
+- Works without an AI: about 430 Danish everyday dishes with recipes (Danish classics, family favourites and dishes from around the world), picked from this week's offers and your family's rules. With an AI it works as before
+- Choose how dishes are picked: Without AI, Mixed (known dishes with reliable prices plus two new ones from the AI each week) or AI only - in the first-time setup and once on the front page
+- Learns your family's taste: AI dishes you keep join your own collection (up to 500), and the AI's product choices are remembered
+- The AI checks the finished plan and fixes real mistakes itself - you see one short line
+- First-time setup on one screen: store, how many you are, what you don't eat, and how dishes are picked
+- Saved on offers this week and this month, shown on the front page
+- Lunch boxes without an AI, with snacks (nut-free checked, at most one sweet snack a day)
+- Calories and protein from DTU's food database, also without an AI
+- More variety: a dish comes back after 5 weeks at the earliest, and no more than 2 from the same cuisine a week
+- The shopping list can be sent automatically to Bring!, Google Keep, Todoist or Home Assistant's own list
+
 ## 1.29.3 – 2026-12-24
 - The weekly diet plan no longer fails when the AI sends one odd ingredient (no name, or an amount like "100 g"): that ingredient is skipped and the rest of the plan is kept
 

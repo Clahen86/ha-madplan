@@ -245,7 +245,7 @@ dag_kok:
     dag: *dag
     kok:
       required: true
-      example: "person.silas"
+      example: "person.oscar"
       selector:
         text:
 dag_personer:

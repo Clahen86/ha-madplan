@@ -5,13 +5,15 @@
         "title": "Madplan",
         "description": "Choose a store. You can add more stores later and compare.",
         "data": {
-          "ai_entity": "AI agent (ai_task)",
+          "ai_entity": "AI agent (optional - without it Madplan uses its own recipes)",
           "butik": "Store",
           "indkobsliste": "Shopping list (optional)",
+          "auto_liste": "Send automatically when a new meal plan is made",
           "notify_service": "Notify service for e-mail (optional)"
         },
         "data_description": {
-          "indkobsliste": "Missing items are added to this list when you send the shopping list.",
+          "indkobsliste": "For example Bring!, Google Keep, Todoist or Home Assistant's own shopping list. Missing items are added in the store's order when you send the shopping list.",
+          "auto_liste": "This week's items go on the list by themselves - no need to press Send.",
           "notify_service": "One or more, e.g. notify.madplan_mail and notify.mobile_app_… for both phones in the household.",
           "butik": "Offers come from eTilbudsavis. Outside REMA 1000, prices of items not on offer are estimates."
         }
@@ -34,15 +36,17 @@
       "init": {
         "title": "Madplan",
         "data": {
-          "ai_entity": "AI agent (ai_task)",
+          "ai_entity": "AI agent (optional - without it Madplan uses its own recipes)",
           "indkobsliste": "Shopping list (optional)",
+          "auto_liste": "Send automatically when a new meal plan is made",
           "notify_service": "Notify service for e-mail (optional)",
           "salling_noegle": "Salling Group API key (optional)",
           "rema_email": "REMA account: e-mail",
           "rema_kode": "REMA account: password"
         },
         "data_description": {
-          "indkobsliste": "Missing items are added to this list when you send the shopping list.",
+          "indkobsliste": "For example Bring!, Google Keep, Todoist or Home Assistant's own shopping list. Missing items are added in the store's order when you send the shopping list.",
+          "auto_liste": "This week's items go on the list by themselves - no need to press Send.",
           "notify_service": "One or more, e.g. notify.madplan_mail and notify.mobile_app_… for both phones in the household.",
           "salling_noegle": "Netto, føtex and Bilka only: real prices from your own store instead of estimates. Free key from developer.sallinggroup.dev – see the README.",
           "rema_email": "Optional: send the shopping list to the REMA 1000 app. Unofficial – may stop working if REMA changes their site.",

@@ -13,16 +13,16 @@ from .common import idag_index, lav_madplan  # noqa: F401
 
 
 async def test_en_kok_gemmes_og_fyrer_eventet(hass: HomeAssistant, hass_storage, idag_index) -> None:  # noqa: F811
-    hass.states.async_set("person.silas", "home", {"friendly_name": "Silas"})
+    hass.states.async_set("person.oscar", "home", {"friendly_name": "Oscar"})
     m, _ = await lav_madplan(hass)
     events = async_capture_events(hass, EVENT_KOK)
-    await m.async_dag_kok(idag_index + 1, "person.silas")
+    await m.async_dag_kok(idag_index + 1, "person.oscar")
     await hass.async_block_till_done()
-    assert m.plan["retter"][idag_index]["kok"] == "person.silas"
-    assert hass_storage[f"madplan.{m.entry.entry_id}"]["data"]["plan"]["retter"][idag_index]["kok"] == "person.silas"
+    assert m.plan["retter"][idag_index]["kok"] == "person.oscar"
+    assert hass_storage[f"madplan.{m.entry.entry_id}"]["data"]["plan"]["retter"][idag_index]["kok"] == "person.oscar"
     assert len(events) == 1
     d = events[0].data
-    assert d["person"] == "person.silas" and d["kid"] == "Silas" and d["meal"] == f"Ret {idag_index + 1}"
+    assert d["person"] == "person.oscar" and d["kid"] == "Oscar" and d["meal"] == f"Ret {idag_index + 1}"
     assert d["date"] == m.plan["retter"][idag_index]["_dato"]
     assert d["ingredients"] == ["500 g pasta", "1 dåse tomater"]
     assert d["recipe"] == "1. Kog pastaen\n2. Varm sovsen"
@@ -45,15 +45,15 @@ async def test_morgenen_og_dage_uden_mad(hass: HomeAssistant, idag_index) -> Non
     m, _ = await lav_madplan(hass)
     events = async_capture_events(hass, EVENT_KOK)
     assert not m.fyr_kok_i_dag()  # ingen kok i dag: intet
-    m.plan["retter"][idag_index]["kok"] = "Silas"
+    m.plan["retter"][idag_index]["kok"] = "Oscar"
     assert m.fyr_kok_i_dag()
     await hass.async_block_till_done()
-    assert len(events) == 1 and events[0].data["kid"] == "Silas"
+    assert len(events) == 1 and events[0].data["kid"] == "Oscar"
     # Spiser ude eller en dag, der er gået: intet event
     m.plan["retter"][idag_index]["fjernet"] = True
     assert not m.fyr_kok(idag_index)
     if idag_index:
-        m.plan["retter"][idag_index - 1]["kok"] = "Silas"
+        m.plan["retter"][idag_index - 1]["kok"] = "Oscar"
         assert not m.fyr_kok(idag_index - 1)
 
 
@@ -61,20 +61,20 @@ async def test_link_til_egen_opskrift(hass: HomeAssistant, idag_index) -> None: 
     m, _ = await lav_madplan(hass)
     await m.async_gem_min_ret({"navn": f"Ret {idag_index + 1}", "link": "https://example.com/ret"})
     events = async_capture_events(hass, EVENT_KOK)
-    await m.async_dag_kok(idag_index + 1, "Silas")
+    await m.async_dag_kok(idag_index + 1, "Oscar")
     await hass.async_block_till_done()
     assert events[0].data["url"] == "https://example.com/ret"
 
 
 async def test_ingen_lytter_ingen_fejl(hass: HomeAssistant, idag_index) -> None:  # noqa: F811
     m, _ = await lav_madplan(hass)
-    await m.async_dag_kok(idag_index + 1, "Silas")  # ingen lytter på eventet
-    await m.async_dag_kok(99, "Silas")  # en dag, der ikke findes
-    assert m.plan["retter"][idag_index]["kok"] == "Silas"
+    await m.async_dag_kok(idag_index + 1, "Oscar")  # ingen lytter på eventet
+    await m.async_dag_kok(99, "Oscar")  # en dag, der ikke findes
+    assert m.plan["retter"][idag_index]["kok"] == "Oscar"
 
 
 def test_skemaet() -> None:
-    assert DAG_KOK_SKEMA({"dag": 3, "kok": "person.silas"})["kok"] == "person.silas"
+    assert DAG_KOK_SKEMA({"dag": 3, "kok": "person.oscar"})["kok"] == "person.oscar"
     assert DAG_KOK_SKEMA({"dag": 3, "kok": ""})["kok"] == ""
     with pytest.raises(vol.Invalid):
         DAG_KOK_SKEMA({"dag": 8, "kok": "x"})

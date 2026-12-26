@@ -14,7 +14,7 @@ from custom_components.madplan.todo import varer
 
 from .common import lav_madplan
 
-SILAS = {"navn": "Silas", "type": "barn"}
+OSCAR = {"navn": "Oscar", "type": "barn"}
 MOR = {"navn": "Mor", "type": "voksen"}
 TILBUD = {"rug": {"navn": "Rugbrød", "str": "1000 g", "pris": 20}}
 
@@ -28,7 +28,7 @@ def svar(dage, personer=1, ing=None):
 
 
 def test_regler() -> None:
-    mp = REGLER_SKEMA({"madpakker": {"til": True, "personer": [SILAS]}})["madpakker"]
+    mp = REGLER_SKEMA({"madpakker": {"til": True, "personer": [OSCAR]}})["madpakker"]
     assert mp["dage"] == [0, 1, 2, 3, 4] and mp["stil"] == "blandet" and mp["besked"] is True
     assert REGLER_SKEMA({"toe_op": True})["toe_op"] is True
     with pytest.raises(vol.Invalid):
@@ -36,25 +36,25 @@ def test_regler() -> None:
 
 
 def test_parse() -> None:
-    pak = _parse_madpakker(svar((2, 3), 2), [SILAS, MOR], {1: None, 2: None}, 7)
-    assert not pak[0] and [p["navn"] for p in pak[1]] == ["Silas", "Mor"]
+    pak = _parse_madpakker(svar((2, 3), 2), [OSCAR, MOR], {1: None, 2: None}, 7)
+    assert not pak[0] and [p["navn"] for p in pak[1]] == ["Oscar", "Mor"]
     assert pak[1][0]["madpakke"] is not pak[1][1]["madpakke"]  # hver sin portion
     mangler = svar((2,), 2)
     with pytest.raises(ValueError):
-        _parse_madpakker(mangler, [SILAS, MOR], {1: None, 2: None}, 7)
+        _parse_madpakker(mangler, [OSCAR, MOR], {1: None, 2: None}, 7)
 
 
 async def test_madpakker_paa_listen_og_besked(hass) -> None:
     m, _ = await lav_madplan(hass)
-    await m.async_gem_regler({"madpakker": {"til": True, "personer": [SILAS, MOR], "dage": [0, 1, 2, 3, 4, 5, 6]}})
+    await m.async_gem_regler({"madpakker": {"til": True, "personer": [OSCAR, MOR], "dage": [0, 1, 2, 3, 4, 5, 6]}})
     m.tilbud = TILBUD
     dage = m._madpakke_dage()
     assert len(dage) == 7
-    pak = _parse_madpakker(svar([i + 1 for i in dage], 2), [SILAS, MOR], dage, 7)
+    pak = _parse_madpakker(svar([i + 1 for i in dage], 2), [OSCAR, MOR], dage, 7)
     m._match_madpakker(pak, m.handledag(), m.regler["madpakker"])
     m._gem_madpakker(pak, m.regler["madpakker"])
     dag = MadplanDagSensor(m, 0).extra_state_attributes["madpakker"]
-    assert dag[0]["navn"] == "Silas" and dag[0]["madpakke"]["_linjer"] == ["100 g Rugbrød"]
+    assert dag[0]["navn"] == "Oscar" and dag[0]["madpakke"]["_linjer"] == ["100 g Rugbrød"]
     rug = next(v for v in m.plan["varer"] if v["key"] == "T:rug")
     assert rug["madpakke"] and not rug["kostplan"] and rug["antal"] == 2  # 7 dage × 2 × 100 g = 1,4 kg
     assert any(v.summary.endswith("· Madpakke") for v in varer(m))
@@ -62,7 +62,7 @@ async def test_madpakker_paa_listen_og_besked(hass) -> None:
     with patch.object(m, "_send_besked", AsyncMock(side_effect=lambda t, b: sendt.append((t, b)))), \
             patch.object(m, "dag_indeks", return_value=1):
         assert await m.async_madpakke_besked()
-    assert "Silas: 2 stk rugbrød, agurk" in sendt[0][1]
+    assert "Oscar: 2 stk rugbrød, agurk" in sendt[0][1]
     # slået fra: væk fra planen og listen
     await m.async_gem_regler({"madpakker": {**m.regler["madpakker"], "til": False}})
     with patch.object(m, "_hent_data", AsyncMock()):
@@ -72,9 +72,9 @@ async def test_madpakker_paa_listen_og_besked(hass) -> None:
 
 async def test_noeddefri_afviser_noedder(hass) -> None:
     m, _ = await lav_madplan(hass)
-    await m.async_gem_regler({"madpakker": {"til": True, "personer": [SILAS], "noeddefri": True}})
+    await m.async_gem_regler({"madpakker": {"til": True, "personer": [OSCAR], "noeddefri": True}})
     pak = _parse_madpakker(svar([1], 1, [{"navn": "Nøddepålæg", "pr_person": 20, "enhed": "g", "vare": "S:Nutella"}]),
-                           [SILAS], {0: None}, 7)
+                           [OSCAR], {0: None}, 7)
     with pytest.raises(ValueError):
         m._match_madpakker(pak, m.handledag(), m.regler["madpakker"])
 
@@ -105,9 +105,9 @@ async def test_vil_ikke_have_laver_kun_hans_om(hass) -> None:
 
     m, _ = await lav_madplan(hass)
     hass.config_entries.async_update_entry(m.entry, options={CONF_AI_ENTITY: "ai_task.test"})
-    silas = {"navn": "Silas", "type": "barn", "stil": "wraps", "undgaa": ["leverpostej"]}
-    lilly = {"navn": "Lilly", "type": "barn"}
-    await m.async_gem_regler({"madpakker": {"til": True, "personer": [silas, lilly], "dage": [0, 1, 2, 3, 4, 5, 6]}})
+    oscar = {"navn": "Oscar", "type": "barn", "stil": "wraps", "undgaa": ["leverpostej"]}
+    freja = {"navn": "Freja", "type": "barn"}
+    await m.async_gem_regler({"madpakker": {"til": True, "personer": [oscar, freja], "dage": [0, 1, 2, 3, 4, 5, 6]}})
     m.tilbud = TILBUD
     dage = m._madpakke_dage()
     lever = [{"navn": "Leverpostej", "pr_person": 30, "enhed": "g", "vare": "S:Leverpostej"}]
@@ -123,11 +123,11 @@ async def test_vil_ikke_have_laver_kun_hans_om(hass) -> None:
         if opgave == "Madpakker uge":
             assert "leverpostej" in prompt and "wraps og sandwich" in prompt
             return foerste
-        assert "Silas" in prompt and "Lilly" not in prompt
+        assert "Oscar" in prompt and "Freja" not in prompt
         return ny
 
     with patch.object(m, "_ai_kald", side_effect=ai), patch.object(m, "_hent_data", AsyncMock()):
         await m.async_madpakker(igen=True)
     assert kald == ["Madpakker uge", "Madpakker ret"]
     dag = m.madpakke_dag(0)
-    assert {p["navn"]: p["madpakke"]["navn"] for p in dag} == {"Silas": "Wrap med kylling", "Lilly": "Leverpostejmad"}
+    assert {p["navn"]: p["madpakke"]["navn"] for p in dag} == {"Oscar": "Wrap med kylling", "Freja": "Leverpostejmad"}

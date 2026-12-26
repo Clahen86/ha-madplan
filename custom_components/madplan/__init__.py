@@ -72,6 +72,7 @@ MADPAKKE_SKEMA = vol.Schema({
     vol.Optional("noeddefri", default=False): cv.boolean,
     vol.Optional("rester", default=False): cv.boolean,
     vol.Optional("besked", default=True): cv.boolean,
+    vol.Optional("sod_en", default=True): cv.boolean,  # højst én sød snack om dagen
 })
 KOSTPLAN_SKEMA = vol.All(
     [{
@@ -118,6 +119,11 @@ REGLER_SKEMA = vol.Schema(
         vol.Optional("niveau"): vol.In(["hverdag", "hygge", "gourmet"]),
         vol.Optional("min_varer_ekstra"): vol.All(vol.Coerce(int), vol.Range(min=1, max=5)),
         vol.Optional("mine_hyppighed"): vol.In(["aldrig", "nogle", "ofte"]),
+        # Hvordan retterne vælges: uden AI, blandet (5 kendte + 2 nye fra AI'en) eller kun AI
+        vol.Optional("kilde"): vol.In(["uden", "blandet", "ai"]),
+        vol.Optional("kilde_senere"): cv.boolean,
+        vol.Optional("ai_tjek"): vol.Any(None, cv.boolean),
+        vol.Optional("gentag_uger"): vol.All(vol.Coerce(int), vol.Range(min=2, max=12)),
         vol.Optional("kcal"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=200, max=2000))),
         vol.Optional("protein"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=5, max=150))),
     }
