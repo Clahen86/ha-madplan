@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.30.1 – 2026-12-26
+- Diet plan: one bad meal or day in the AI's answer no longer fails the whole week - that spot stays empty and the card says so (#361, #363)
+- Diet plan: when the AI service doesn't answer, the card says so - and it's no longer sent as an app error (#362)
+
 ## 1.30.0 – 2026-12-26
 - Works without an AI: about 430 Danish everyday dishes with recipes (Danish classics, family favourites and dishes from around the world), picked from this week's offers and your family's rules. With an AI it works as before
 - Choose how dishes are picked: Without AI, Mixed (known dishes with reliable prices plus two new ones from the AI each week) or AI only - in the first-time setup and once on the front page
