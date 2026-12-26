@@ -108,6 +108,8 @@ class Hjaelp:
         if _network(exc):
             return
         rammer = [r for r in traceback.extract_tb(record.exc_info[2]) if "madplan" in r.filename]
+        if rammer and rammer[-1].name == "_ai_kald" and not isinstance(exc, ValueError):
+            return  # AI-tjenesten selv fejlede (travl, ingen kvote, timeout) - ikke en fejl i Madplan (#362)
         hvor = f"{os.path.basename(rammer[-1].filename)}:{rammer[-1].lineno} {rammer[-1].name}" if rammer else "?"
         tekst = f"{type(exc).__name__} at {hvor}"
         self.seneste_fejl = (self.seneste_fejl + [tekst])[-10:]

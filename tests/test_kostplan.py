@@ -128,7 +128,7 @@ async def test_kostplan_fejl_ved_ny_uge_og_et_kald_ved_genforsoeg(hass) -> None:
             patch.object(m, "_tjek_opskrifter", AsyncMock(return_value=retter)):
         await m.async_ny_plan()
     assert kald == ["Kostplan uge"]
-    assert m.plan["status"] == "Klar" and "Prøv igen" in m.plan["kostplan_status"]
+    assert m.plan["status"] == "Klar" and m.plan["kostplan_status"] == "AI'en svarede ikke – prøv igen om lidt."
     assert len(m.plan["retter"]) == 7
 
     with patch.object(m, "_hent_data", AsyncMock()):
@@ -191,3 +191,26 @@ def test_kostplan_en_fejl_vaelter_ikke_ugen() -> None:
     assert [len(dag[0]["maaltider"]) for dag in kost] == [0, 0, 3]
     data["maaltider"][0]["kort"] = None  # uden beskrivelse er måltidet stadig brugbart
     assert _parse_kostplan(data, [ANNA], {1: {}, 2: {}, 3: {}}, 3)[2][0]["maaltider"][0]["kort"] == ""
+
+
+def test_ai_tjenestens_fejl_rapporteres_ikke(hass) -> None:
+    """#362: en fejl fra AI-tjenesten selv (i _ai_kald) er ikke en fejl i Madplan; et dårligt svar (ValueError) er."""
+    import logging
+    import sys
+
+    from custom_components.madplan.hjaelp import Hjaelp
+
+    h = Hjaelp(hass)
+    sendt = []
+    h._linje = lambda kind, data: sendt.append(data["text"])
+
+    def _ai_kald(exc):
+        raise exc
+
+    for exc in (HomeAssistantError("503 overloaded"), ValueError("tomt svar")):
+        try:
+            _ai_kald(exc)
+        except Exception:  # noqa: BLE001
+            rec = logging.LogRecord("custom_components.madplan", logging.WARNING, __file__, 1, "x", None, sys.exc_info())
+        h.fejl(rec)
+    assert [t.split(" at ")[0] for t in sendt] == ["ValueError"]

@@ -830,6 +830,12 @@ class Madplan:
                     if any(not p["maaltider"] for dag in kost if dag for p in dag):
                         self.plan["kostplan_status"] = "Enkelte dage mangler i kostplanen. Prøv igen for at få dem."
                     await self._gem()
+            except HomeAssistantError as e:
+                # AI-tjenesten selv fejlede (travl, kvote, timeout) - ikke en fejl i Madplan (#362)
+                _LOGGER.warning("Kunne ikke lave kostplan: AI'en svarede ikke (%s)", str(e)[:200])
+                if plan is self.plan:
+                    plan["kostplan_status"] = ("AI'en svarede ikke – prøv igen om lidt." if self.har_ai
+                                               else str(e))
             except Exception:
                 _LOGGER.warning("Kunne ikke lave kostplan", exc_info=True)
                 if plan is self.plan:
