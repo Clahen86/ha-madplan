@@ -1617,6 +1617,76 @@ class MadplanCard extends HTMLElement {
     const nyeButikker = this.shadowRoot.querySelector(".butikker");
     if (nyeButikker) nyeButikker.scrollLeft = butRul;
   }
+
+  // Første gang (ingen madplan endnu): tre ting på én skærm - butikken, hvor mange I er, og hvad I ikke spiser -
+  // og så "Lav min madplan". Alt andet har gode standardvalg og findes under Regler.
+  _opstart(a, n) {
+    const r = a.regler || {};
+    const valg = [["Gluten", "allergier", "gluten"], ["Laktose", "allergier", "laktose"], ["Nødder", "allergier", "nødder"],
+      ["Fisk", "allergier", "fisk"], ["Skaldyr", "allergier", "skaldyr"], ["Svinekød", "undgaa", "svinekød"], ["Svampe", "undgaa", "svampe"],
+      ["Kød", "undgaa", "kød"]];
+    const til = (felt, v) => (r[felt] || []).some((x) => String(x).toLowerCase() === v);
+    const status = a.status && a.status !== "Klar" ? a.status : "";
+    return `<section class="opstart">
+      <h2>Lad os lave jeres første madplan</h2>
+      <div class="ops-trin"><span class="nr">1</span><div><b>Butik</b><small>I handler i ${esc(a.butik)} - skift under Konfigurer</small></div></div>
+      <div class="ops-trin"><span class="nr">2</span><div><b>Hvor mange er I?</b>
+        <div class="ops-pers"><button data-h="minus" aria-label="Færre">−</button><span>${esc(n || 4)} ${n === 1 ? "person" : "personer"}</span><button data-h="plus" aria-label="Flere">+</button></div></div></div>
+      <div class="ops-trin"><span class="nr">3</span><div><b>Noget I ikke spiser?</b>
+        <div class="ops-chips">${valg.map(([navn, felt, v]) => `<button class="chip ${til(felt, v) ? "til" : ""}" data-h="opsvalg" data-felt="${felt}" data-v="${esc(v)}" aria-pressed="${til(felt, v)}">${esc(navn)}</button>`).join("")}</div></div></div>
+      <div class="ops-trin"><span class="nr">4</span><div><b>Hvordan skal retterne vælges?</b>
+        ${this._kildeValg(a)}</div></div>
+      <button class="ops-lav" data-h="ny" ${status.endsWith("…") ? "disabled" : ""}><ha-icon icon="mdi:auto-fix"></ha-icon>${status.endsWith("…") ? esc(status) : "Lav min madplan"}</button>
+      ${status && !status.endsWith("…") ? `<div class="ops-fejl">${esc(status)}</div>` : ""}
+      <p class="ops-note">Retterne bygges på ugens tilbud. I kan altid skifte under Regler.</p>
+    </section>`;
+  }
+
+  // Sparet på tilbud (avisens førpris minus tilbudsprisen) - denne uge og i alt i måneden; en lille linje, intet nyt felt
+  _spar(a) {
+    if (!a.sparet_tilbud && !a.sparet_maaned) return "";
+    const maaned = new Date().toLocaleDateString("da-DK", { month: "long" });
+    return `<div class="spar"><ha-icon icon="mdi:tag-heart-outline"></ha-icon><span>Sparet på tilbud: <b>${kr(a.sparet_tilbud || 0)}</b> denne uge${
+      a.sparet_maaned > (a.sparet_tilbud || 0) ? ` · ${kr(a.sparet_maaned)} i ${esc(maaned)}` : ""}</span></div>`;
+  }
+
+  _hjKald(service, data = {}) {
+    return this._hass.connection
+      .sendMessagePromise({ type: "call_service", domain: "madplan", service, service_data: data, return_response: true })
+      .then((r) => r?.response);
+  }
+
+  _hjHent() {
+    this._hjKald("hjaelp_status").then((r) => { this._hjStatus = r || {}; if (r?.tjek?.resultat && !this._hjTjek) this._hjTjek = r.tjek.resultat; this._tegn(); }).catch(() => {});
+  }
+
+  _appLinks(aendring = {}) {
+    this._appData = this._appData || null;
+    this._hass
+      .callWS({ type: "madplan/app_links", ...aendring })
+      .then((d) => { this._appData = d; this._tegn(); })
+      .catch(() => {});
+  }
+
+  _enRet(a) {
+    const liste = a.en_ret || [];
+    return liste.find((r) => r.id === this._enValgt) || liste[0];
+  }
+
+  _kildeValg(a) {
+    const valgt = a.kilde || (a.har_ai ? "blandet" : "uden");
+    const valg = [
+      ["uden", "Uden AI", "Gratis og stabilt – retter fra samlingen og jeres egne"],
+      ["blandet", "Blandet", "Kendte retter med sikre priser plus to nye fra AI'en hver uge", "Anbefalet med AI"],
+      ["ai", "Kun AI", "Nye retter hver gang, men lidt mere usikre varer og priser"],
+    ];
+    return `<div class="kilder">${valg.map(([v, t, tekst, maerke]) => {
+      const kan = v === "uden" || a.har_ai;
+      return `<button class="kilde ${valgt === v ? "valgt" : ""}" data-h="kilde" data-v="${v}" aria-pressed="${valgt === v}" ${kan ? "" : "disabled"}>
+        <span class="ktop"><b>${t}</b>${maerke && a.har_ai ? `<em>${maerke}</em>` : ""}</span><small>${tekst}</small></button>`;
+    }).join("")}</div>
+      ${a.har_ai ? "" : `<small class="khjaelp"><ha-icon icon="mdi:robot-outline"></ha-icon>Blandet og Kun AI kræver en AI: Indstillinger › Enheder og tjenester › Madplan › Konfigurer › vælg en AI (fx Google Gemini eller OpenAI).</small>`}`;
+  }
 }
 
 const CSS = `
@@ -1967,45 +2037,8 @@ class MadplanPanel extends MadplanCard {
     }</span>`;
   }
 
-  // Første gang (ingen madplan endnu): tre ting på én skærm - butikken, hvor mange I er, og hvad I ikke spiser -
-  // og så "Lav min madplan". Alt andet har gode standardvalg og findes under Regler.
-  _opstart(a, n) {
-    const r = a.regler || {};
-    const valg = [["Gluten", "allergier", "gluten"], ["Laktose", "allergier", "laktose"], ["Nødder", "allergier", "nødder"],
-      ["Fisk", "allergier", "fisk"], ["Skaldyr", "allergier", "skaldyr"], ["Svinekød", "undgaa", "svinekød"], ["Svampe", "undgaa", "svampe"],
-      ["Kød", "undgaa", "kød"]];
-    const til = (felt, v) => (r[felt] || []).some((x) => String(x).toLowerCase() === v);
-    const status = a.status && a.status !== "Klar" ? a.status : "";
-    return `<section class="opstart">
-      <h2>Lad os lave jeres første madplan</h2>
-      <div class="ops-trin"><span class="nr">1</span><div><b>Butik</b><small>I handler i ${esc(a.butik)} - skift under Konfigurer</small></div></div>
-      <div class="ops-trin"><span class="nr">2</span><div><b>Hvor mange er I?</b>
-        <div class="ops-pers"><button data-h="minus" aria-label="Færre">−</button><span>${esc(n || 4)} ${n === 1 ? "person" : "personer"}</span><button data-h="plus" aria-label="Flere">+</button></div></div></div>
-      <div class="ops-trin"><span class="nr">3</span><div><b>Noget I ikke spiser?</b>
-        <div class="ops-chips">${valg.map(([navn, felt, v]) => `<button class="chip ${til(felt, v) ? "til" : ""}" data-h="opsvalg" data-felt="${felt}" data-v="${esc(v)}" aria-pressed="${til(felt, v)}">${esc(navn)}</button>`).join("")}</div></div></div>
-      <div class="ops-trin"><span class="nr">4</span><div><b>Hvordan skal retterne vælges?</b>
-        ${this._kildeValg(a)}</div></div>
-      <button class="ops-lav" data-h="ny" ${status.endsWith("…") ? "disabled" : ""}><ha-icon icon="mdi:auto-fix"></ha-icon>${status.endsWith("…") ? esc(status) : "Lav min madplan"}</button>
-      ${status && !status.endsWith("…") ? `<div class="ops-fejl">${esc(status)}</div>` : ""}
-      <p class="ops-note">Retterne bygges på ugens tilbud. I kan altid skifte under Regler.</p>
-    </section>`;
-  }
 
   /** De tre måder at vælge retter på. Uden en AI kan kun "Uden AI" vælges - med et tip om, hvordan man tilføjer en. */
-  _kildeValg(a) {
-    const valgt = a.kilde || (a.har_ai ? "blandet" : "uden");
-    const valg = [
-      ["uden", "Uden AI", "Gratis og stabilt – retter fra samlingen og jeres egne"],
-      ["blandet", "Blandet", "Kendte retter med sikre priser plus to nye fra AI'en hver uge", "Anbefalet med AI"],
-      ["ai", "Kun AI", "Nye retter hver gang, men lidt mere usikre varer og priser"],
-    ];
-    return `<div class="kilder">${valg.map(([v, t, tekst, maerke]) => {
-      const kan = v === "uden" || a.har_ai;
-      return `<button class="kilde ${valgt === v ? "valgt" : ""}" data-h="kilde" data-v="${v}" aria-pressed="${valgt === v}" ${kan ? "" : "disabled"}>
-        <span class="ktop"><b>${t}</b>${maerke && a.har_ai ? `<em>${maerke}</em>` : ""}</span><small>${tekst}</small></button>`;
-    }).join("")}</div>
-      ${a.har_ai ? "" : `<small class="khjaelp"><ha-icon icon="mdi:robot-outline"></ha-icon>Blandet og Kun AI kræver en AI: Indstillinger › Enheder og tjenester › Madplan › Konfigurer › vælg en AI (fx Google Gemini eller OpenAI).</small>`}`;
-  }
 
   /** Én gang for dem, der havde Madplan før: vælg, hvordan retterne skal vælges - eller "Senere". */
   _kildeKort(a) {
@@ -2028,13 +2061,6 @@ class MadplanPanel extends MadplanCard {
   }
 
 
-  // Sparet på tilbud (avisens førpris minus tilbudsprisen) - denne uge og i alt i måneden; en lille linje, intet nyt felt
-  _spar(a) {
-    if (!a.sparet_tilbud && !a.sparet_maaned) return "";
-    const maaned = new Date().toLocaleDateString("da-DK", { month: "long" });
-    return `<div class="spar"><ha-icon icon="mdi:tag-heart-outline"></ha-icon><span>Sparet på tilbud: <b>${kr(a.sparet_tilbud || 0)}</b> denne uge${
-      a.sparet_maaned > (a.sparet_tilbud || 0) ? ` · ${kr(a.sparet_maaned)} i ${esc(maaned)}` : ""}</span></div>`;
-  }
 
   _overblik(s, n) {
     const a = s.attributes;
@@ -2166,11 +2192,6 @@ class MadplanPanel extends MadplanCard {
   }
 
   /** Mine retter: familiens egne opskrifter. Fælles for alle butikker; hver kan slås til og fra. */
-  _hjKald(service, data = {}) {
-    return this._hass.connection
-      .sendMessagePromise({ type: "call_service", domain: "madplan", service, service_data: data, return_response: true })
-      .then((r) => r?.response);
-  }
 
   // Kortet om en ny version: små rettelser efter 7 dage, nye funktioner efter 2 dage, med det samme når ens egen fejl er rettet.
   _opdKort() {
@@ -2185,9 +2206,6 @@ class MadplanPanel extends MadplanCard {
       <div class="opdb"><a href="${url}" target="_blank" rel="noopener">Opdater</a>${u.fixed?.length ? "" : `<button data-h="opdsenere">Senere</button>`}</div></section>`;
   }
 
-  _hjHent() {
-    this._hjKald("hjaelp_status").then((r) => { this._hjStatus = r || {}; if (r?.tjek?.resultat && !this._hjTjek) this._hjTjek = r.tjek.resultat; this._tegn(); }).catch(() => {});
-  }
 
   _hjSkrump(fil) {
     // Et billede gøres mindre i browseren: højst 1600 px som JPEG (et telefonbillede bliver ca. 300 kB).
@@ -2478,13 +2496,6 @@ class MadplanPanel extends MadplanCard {
       </section>`;
   }
 
-  _appLinks(aendring = {}) {
-    this._appData = this._appData || null;
-    this._hass
-      .callWS({ type: "madplan/app_links", ...aendring })
-      .then((d) => { this._appData = d; this._tegn(); })
-      .catch(() => {});
-  }
 
   _profilButikkerKort() {
     const butikker = this._hass.madplanButikker || [];
@@ -2535,10 +2546,6 @@ class MadplanPanel extends MadplanCard {
 
   /** Én ret ud fra køleskabet - helt adskilt fra ugeplanen og dens indkøbsliste. */
   /** Den ret, man kigger på under "Én ret": den valgte, ellers den nyeste. */
-  _enRet(a) {
-    const liste = a.en_ret || [];
-    return liste.find((r) => r.id === this._enValgt) || liste[0];
-  }
 
   _enRetSide(a, n) {
     const liste = a.en_ret || [];
