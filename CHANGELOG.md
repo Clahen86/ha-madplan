@@ -6,6 +6,9 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.30.2 – 2026-12-27
+- The Madplan card works again: since 1.30.0 it stopped with an error and stayed empty (on dashboards and in Dash Pilot) - the panel was not affected
+
 ## 1.30.1 – 2026-12-26
 - Diet plan: one bad meal or day in the AI's answer no longer fails the whole week - that spot stays empty and the card says so (#361, #363)
 - Diet plan: when the AI service doesn't answer, the card says so - and it's no longer sent as an app error (#362)
