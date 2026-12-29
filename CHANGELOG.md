@@ -6,6 +6,9 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.30.3 – 2026-12-29
+- "Send" now says where the shopping list went, e.g. "Sent to Bring (12 items)"
+
 ## 1.30.2 – 2026-12-27
 - The Madplan card works again: since 1.30.0 it stopped with an error and stayed empty (on dashboards and in Dash Pilot) - the panel was not affected
 

@@ -128,5 +128,9 @@ async def test_listen_sendes_af_sig_selv(hass: HomeAssistant, hass_storage) -> N
     m.async_madpakker = AsyncMock()
     m._paa_listen = AsyncMock()
     await m.async_ny_plan(handler="i_dag")
-    assert m.plan.get("status", "").startswith("✅ Indkøbslisten er sendt")
+    # siger hvor den blev sendt hen (listen findes ikke i testen, så dens id står der)
+    assert m.plan.get("status", "").startswith("✅ Sendt til todo.bring_indkob (")
+    hass.states.async_set("todo.bring_indkob", "3", {"friendly_name": "Bring Indkøb"})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "notify_service": ["notify.mobile_app_anna", "notify.mail"]})
+    assert m._sendt_til() == "Bring Indkøb, anna og mail"
     assert m._paa_listen.await_count >= 1 and m._paa_listen.await_args.args[0] == "todo.bring_indkob"

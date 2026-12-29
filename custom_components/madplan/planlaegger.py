@@ -1536,6 +1536,17 @@ class Madplan:
             "entity_id": liste, "item": f"{tekst} ({pris})"}
         await self.hass.services.async_call("todo", "add_item", data, blocking=True)
 
+    def _sendt_til(self) -> str:
+        """Hvor "Send" lagde listen - listens navn og modtagerne - så man kan se, hvor den blev af."""
+        steder = []
+        if liste := self.entry.options.get(CONF_INDKOBSLISTE):
+            st = self.hass.states.get(liste)
+            steder.append(str(st.attributes.get("friendly_name") or st.name) if st else liste)
+        for t in self._notify_tjenester():
+            navn = t.partition(".")[2] or t
+            steder.append(navn.removeprefix("mobile_app_").replace("_", " "))
+        return " og ".join([", ".join(steder[:-1]), steder[-1]]) if len(steder) > 1 else (steder[0] if steder else "listen")
+
     def _notify_tjenester(self) -> list[str]:
         """De valgte notify-tjenester - én eller flere (fx mail og begge telefoner)."""
         v = self.entry.options.get(CONF_NOTIFY) or []
@@ -2126,7 +2137,7 @@ class Madplan:
                 await self._send_besked(
                     f"Indkøbsliste uge {self.plan.get('uge', '')} – {self.butik_navn}", self._besked(mangler)
                 )
-            self._status(f"✅ Indkøbslisten er sendt ({len(mangler)} varer)")
+            self._status(f"✅ Sendt til {self._sendt_til()} ({len(mangler)} varer)")
         except HomeAssistantError as e:
             _LOGGER.error("Overførsel fejlede: %s", e)
             self._status(f"Fejl ved overførsel: {str(e)[:120]}")

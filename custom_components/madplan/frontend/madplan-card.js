@@ -476,7 +476,11 @@ class MadplanCard extends HTMLElement {
       case "sendrema":
         // Said either way: before, a refused call only showed in the browser's console - it looked as if nothing happened
         this._kald("madplan", "overfoer", { entity_id: plan, til: h === "send" ? "liste" : "rema" })
-          .then(() => this._besked(h === "send" ? "Indkøbslisten er sendt" : "Sendt til REMA-appen"))
+          // The plan's status says where it went ("✅ Sendt til Indkøbsliste (12 varer)") - shown once it has arrived
+          .then(() => setTimeout(() => {
+            const st = String(this._hass.states[plan]?.attributes?.status || "");
+            this._besked(st.startsWith("✅") ? st.slice(2) : h === "send" ? "Indkøbslisten er sendt" : "Sendt til REMA-appen");
+          }, 400))
           .catch((e) => this._besked(`Kunne ikke sende: ${e?.message || e}`));
         break;
       case "opsvalg": {
