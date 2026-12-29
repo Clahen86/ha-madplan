@@ -31,12 +31,6 @@ flyt_ret:
     til: *dag
 overfoer:
   fields:
-    til:
-      selector:
-        select:
-          options:
-            - liste
-            - rema
     entity_id: *madplan
 tilfoej_behov:
   fields:
@@ -300,10 +294,6 @@ en_ret_udfoerlig:
     entity_id: *madplan
     id: *en_id
 en_ret_gem:
-  fields:
-    entity_id: *madplan
-    id: *en_id
-en_ret_rema:
   fields:
     entity_id: *madplan
     id: *en_id

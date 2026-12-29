@@ -1,4 +1,4 @@
-"""Én ret kan det samme som en ret i ugeplanen: byt, udførlig opskrift, personer, gem som min ret og REMA-appen."""
+"""Én ret kan det samme som en ret i ugeplanen: byt, udførlig opskrift, personer, og gem som min ret."""
 
 import pytest
 
@@ -75,38 +75,6 @@ async def test_gem_som_min_ret(hass: HomeAssistant) -> None:
     assert gemt == [{"navn": "Kyllingewok", "portioner": 2, "ingredienser": "300 g Kylling\nris (efter smag)",
                      "fremgangsmaade": "Skær kyllingen\nSteg i 5 min"}]
     assert m.en_ret[0]["min_ret"] == "m1" and m.en_ret_status.startswith("✅")
-
-
-async def test_til_rema_appen(hass: HomeAssistant) -> None:
-    m = await _klar(hass)
-    await m.async_en_ret_personer("a", 4)
-    with pytest.raises(HomeAssistantError):  # ikke sat op
-        await m.async_en_ret_rema("a")
-    hass.config_entries.async_update_entry(m.entry, options={"rema_email": "x@y.dk", "rema_kode": "k"})
-    m.katalog = {"123": {"navn": "Kyllingebryst"}}
-    sendt = []
-
-    async def send(varer, retter=None):
-        sendt.append((varer, retter))
-        return "✅ 1 varer lagt i REMA-appen"
-
-    m._send_til_rema = send
-    await m.async_en_ret_rema("a")
-    varer, retter = sendt[0]
-    assert varer == [{"key": "R:123", "navn": "Kyllingebryst", "str": "500 g", "antal": 1, "pris": 40.0, "tilbud": False}]
-    assert retter[0]["ingredienser"][0]["navn"] == "Kylling"  # rettens eget navn for varen, som ugeplanen
-    assert m.en_ret_status.startswith("✅ 1")
-
-
-def test_rema_bruger_rettens_egne_navne(hass: HomeAssistant) -> None:
-    from custom_components.madplan.planlaegger import Madplan
-
-    m = Madplan.__new__(Madplan)
-    m.plan = {}
-    m.katalog = {"55": {"navn": "REMA 1000 Kyllingebryst", "str": "500 g"}}
-    ud = m._rema_varer([{"key": "S:Kylling", "navn": "Noget andet", "antal": 2}],
-                       [{"ingredienser": [{"vare": "S:Kylling", "navn": "Kyllingebryst"}]}])
-    assert ud == [{"product_id": 55, "amount": 2}]
 
 
 async def test_sensoren_ser_aendringen(hass: HomeAssistant) -> None:

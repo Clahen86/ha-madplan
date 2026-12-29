@@ -37,7 +37,7 @@ Ugens aftensmad ud fra ugens tilbud – med opskrifter, indkøbsliste og priser.
 - **Opskrifter der hænger sammen**: nævner trinene noget, der ikke står på ingredienslisten (fx løg eller bare "krydderier"), retter AI'en opskriften i ét ekstra kald.
 - **Udførlig opskrift**: tryk på "Vis udførlig opskrift" på en ret, så skriver AI'en den grundigt – med mængder, temperaturer og tider i trinene. Den gemmes, så det kun koster ét kald.
 - **Rester**: lav en ret til 2 dage – mængden fordobles, og næste dag bliver rester uden indkøb.
-- **Én ret fra køleskabet**: skriv hvad I har, og få én ret til i dag med en liste over det, der mangler – helt adskilt fra ugeplanen. Send kun det, der mangler, på mail, indkøbslisten eller REMA-appen. Retten kan det samme som en ret i ugeplanen: byt den, vis den udførlige opskrift, ret antal personer (mængder og indkøb regnes om) og gem den som min ret.
+- **Én ret fra køleskabet**: skriv hvad I har, og få én ret til i dag med en liste over det, der mangler – helt adskilt fra ugeplanen. Send kun det, der mangler, på mail eller indkøbslisten. Retten kan det samme som en ret i ugeplanen: byt den, vis den udførlige opskrift, ret antal personer (mængder og indkøb regnes om) og gem den som min ret.
 - **Familiens regler**: niveau (hverdag, hygge eller gourmet), husstand (børn eller voksne), budget, økologi, allergier, ting I vil undgå, yndlingskøkkener, antal vegetar- og fiskeretter, maks tid på hverdage og i weekenden, faste dage (fx fredag: pizza), det I har i fryser og skab, og andre krav. Planen bliver tjekket mod reglerne (også allergener i sammensatte ord som "rødløg" og samme protein for mange gange), og brud vises som advarsler.
 - **Mine retter**: jeres egne opskrifter med ingredienser, fremgangsmåde, antal portioner, link og noter til AI'en. Hver opskrift kan slås til og fra, og under *Hvor tit* vælger I aldrig, nogle gange eller ofte. AI'en tager de tilslåede med, når tilbuddene passer, bruger jeres ingredienser (regnet om til jeres antal personer) og viser jeres egen fremgangsmåde. En opskrift kan "række til 2 dage", så næste dag automatisk bliver rester. Tryk *Gem som min ret* under en opskrift i planen for at gemme den og rette den til.
 - **Det har vi**: skriv det, I har i fryser og skab (fx "10 kg hakket oksekød") under Regler. Planen bruger det gerne i ugens retter, og det kommer ikke på indkøbslisten eller med i budgettet. Listen viser, hvor meget ugens plan bruger.
@@ -50,7 +50,7 @@ Ugens aftensmad ud fra ugens tilbud – med opskrifter, indkøbsliste og priser.
 - **Send indkøbslisten** til den liste, I bruger i forvejen – Bring!, Google Keep, Todoist eller Home Assistants egen – eller som mail, også til flere modtagere. Slå *Send automatisk* til, så kommer ugens varer på listen af sig selv, når madplanen er lavet.
 
 <p align="center">
-  <img src="docs/en-ret.png" alt="Én ret: det I har i køleskabet, retten, hvad der skal købes, og knapper til listen, REMA-appen og mail" width="260">
+  <img src="docs/en-ret.png" alt="Én ret: det I har i køleskabet, retten, hvad der skal købes, og knapper til listen og mail" width="260">
   <img src="docs/en-ret-2.png" alt="Én ret: trinene, udførlig opskrift, byt ret og gem som min ret" width="260">
 </p>
 
@@ -120,17 +120,11 @@ Uden nøgle virker alt som normalt med ca.-priser. Med en gratis nøgle fra Sall
 - **Handler du i en anden butik i dag?** Tryk *Handler et andet sted?* på indkøbslisten og vælg butikken. Madspild tjekkes så dér, og varer, den ikke har, byttes til den almindelige vare og pris. Skifter du tilbage, eller kommer en vare på lager igen, kommer madspild-varen tilbage af sig selv.
 - Madspild bruges kun, når der handles i dag eller i morgen. Det koster ingen ekstra AI-kald.
 
-### Indkøbslisten i REMA 1000-appen (valgfrit)
-
-Under **Konfigurer** på din REMA 1000-madplan kan du skrive din REMA-kontos e-mail og kodeord. Så får indkøbslisten sin egen knap, **Send til REMA-appen** (adskilt fra *Send indkøbsliste*, der sender mail/besked), som lægger ugens varer på din indkøbsliste i REMA 1000-appen – også ugens tilbud som præcis den vare (REMA's varenummer findes i kataloget). Sender du igen, bliver antallet ikke dobbelt.
-
-> Uofficielt: REMA 1000 har ingen offentlig API til indkøbslister, så Madplan bruger de samme kald som rema1000.dk (samme fremgangsmåde som [ha-rema1000](https://github.com/madskelkjaer/ha-rema1000)). Det kan holde op med at virke, hvis REMA ændrer deres side – så fejler kun afsendelsen til appen. Kodeordet gemmes i Home Assistant og sendes kun til REMA 1000.
-
 ### Profiler (fx en datter, der bor ude)
 
 Under **Regler → Profiler** (kun for administratorer) kan du oprette en profil mere: skriv navnet, vælg butikken og tryk **+**. Profilen får sine egne regler, egne retter og egne planer. Sæt flueben ved de HA-brugere, der hører til den – så ser de automatisk deres egen madplan, og alle andre ser jeres som før. Flere brugere kan dele én profil (fx to voksne, der er logget ind hver for sig).
 
-Den nye profil bruger samme AI og Salling-nøgle som jeres, men ikke jeres mail, indkøbsliste eller REMA-login – dem sætter man under **Konfigurer** på profilens butik. Med **Vis** kan en administrator se og rette en anden profils madplan.
+Den nye profil bruger samme AI og Salling-nøgle som jeres, men ikke jeres mail eller indkøbsliste – dem sætter man under **Konfigurer** på profilens butik. Med **Vis** kan en administrator se og rette en anden profils madplan.
 
 <img src="docs/profiler.png" alt="Profiler under Regler" width="360">
 
@@ -179,7 +173,7 @@ For hver butik:
 | `madplan.ekstra_antal` | Antal pakninger af en ekstra vare. |
 | `madplan.marker` / `madplan.toem_kurv` | I kurven eller har hjemme. |
 | `madplan.en_ret` | Én ret fra køleskabet, fx `har: ["kylling", "ris"]`. |
-| `madplan.en_ret_mail` / `madplan.en_ret_paa_listen` / `madplan.en_ret_rema` | Send det, der mangler til én ret, på mail, indkøbslisten eller REMA-appen. |
+| `madplan.en_ret_mail` / `madplan.en_ret_paa_listen` | Send det, der mangler til én ret, på mail eller indkøbslisten. |
 | `madplan.en_ret_byt` / `madplan.en_ret_udfoerlig` / `madplan.en_ret_gem` | Byt én ret, skriv den udførlige opskrift, eller gem den under Mine retter. |
 | `madplan.en_ret_personer` | Ret antal personer til én ret, fx `personer: 6`. |
 | `madplan.dag_mail` | Send én dags ret fra ugeplanen på mail med indkøbsliste og opskrift. |

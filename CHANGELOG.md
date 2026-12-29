@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 1.31.0 – 2026-12-30
+- "Send to the REMA app" is removed: REMA now blocks logins from other apps, so it failed with a misleading "wrong e-mail or password". Your saved REMA login is deleted when you update
+- REMA 1000 as a store (offers and prices) works as before
+
 ## 1.30.3 – 2026-12-29
 - "Send" now says where the shopping list went, e.g. "Sent to Bring (12 items)"
 

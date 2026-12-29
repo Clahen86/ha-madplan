@@ -3,6 +3,7 @@
 import datetime
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.madplan.planlaegger import _eller_til, vare_tekst
 
@@ -24,7 +25,7 @@ def test_eller_tilbud_siger_hvilken():
 async def test_vare_uden_pris_falder_ikke_af_listen(hass: HomeAssistant) -> None:
     """Et tilbud, der ikke findes (forkert id) eller ikke har en pris, står på listen med sit navn - ikke væk."""
     m, _ = await lav_madplan(hass)
-    start = datetime.date.today()
+    start = dt_util.now().date()
     m.tilbud = {"t1": {"navn": "REMA 1000 Kikærter, bønner eller tomater", "str": "240 g", "pris": 5.0}}
     ret = {"navn": "Pasta", "ingredienser": [
         {"navn": "Cherrytomater", "vare": "T:findes-ikke", "pr_person": 100, "enhed": "g"},
@@ -40,7 +41,7 @@ async def test_vare_uden_pris_falder_ikke_af_listen(hass: HomeAssistant) -> None
 async def test_vare_uden_pris_findes_i_kataloget(hass: HomeAssistant) -> None:
     """Agurk på et tilbud uden pris: slås op i REMA's katalog - 1 stk pr. ret, ikke 400 g / AI'ens gæt på 1 g."""
     m, _ = await lav_madplan(hass)
-    start = datetime.date.today()
+    start = dt_util.now().date()
     m.tilbud = {}
     m.katalog = {"55": {"navn": "Agurk", "str": "1 STK.", "priser": [{"pris": 8.0, "fra": "2000-01-01", "til": "2099-01-01", "kampagne": False}]}}
     m._slaa_op = lambda vid, d: ("Agurk", "1 stk", 8.0, None, False) if vid == "R:55" else (
@@ -63,7 +64,7 @@ async def test_gemt_plan_rettes_ved_start(hass: HomeAssistant) -> None:
         return None
 
     m._hent_data = intet
-    idag = datetime.date.today()
+    idag = dt_util.now().date()
     start = idag - datetime.timedelta(days=1)
     tilbud = {"t1": {"navn": "REMA 1000 Kikærter, bønner eller tomater", "str": "240 g", "pris": 5.0}}
     m.tilbud = tilbud
@@ -93,7 +94,7 @@ async def test_ikke_paa_listen_siges_i_opskriften(hass: HomeAssistant) -> None:
         return None
 
     m._hent_data = intet
-    idag = datetime.date.today()
+    idag = dt_util.now().date()
     tilbud = {"t1": {"navn": "REMA 1000 Kikærter, bønner eller tomater", "str": "240 g", "pris": 5.0}}
     m.tilbud = tilbud
     ret = {"navn": "Pasta", "trin": [], "_linjer": ["960 g tomater", "400 g Cherrytomater"],

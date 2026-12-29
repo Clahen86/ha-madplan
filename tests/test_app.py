@@ -185,7 +185,7 @@ async def test_voksenlink_styrer_kun_sin_egen_profil(hass: HomeAssistant, hass_c
     anden_ret = await anden.async_gem_min_ret({"navn": "Andens ret"})
     hass.config_entries.async_update_entry(anden.entry, options={
         "ai_entity": "ai_task.test", "salling_noegle": "noegle", "notify_service": "notify.test",
-        "indkobsliste": "todo.test", "rema_email": "test@example.com", "rema_kode": "hemmelig",
+        "indkobsliste": "todo.test",
         "salling_butik": "anden-butik-id", "salling_butik_navn": "Andens lokale butik",
     })
     hass.states.async_set(eid, "123", {**hass.states.get(eid).attributes, "mine_retter": [{"id": "test"}]})

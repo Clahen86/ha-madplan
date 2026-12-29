@@ -33,7 +33,7 @@ const APP_SIDER = ["uge", "ret", "madpakker", "indkob"];
 // Et voksen-link må også styre ugens plan og bruge "Én ret" (serveren tjekker hvert kald).
 const STYR_TILLADT = new Set(["ny", "kostplanigen", "madpakkerigen", "rester", "flytvis", "flyt", "handler", "fridag", "plus", "minus", "byt", "udfoerlig", "fjern", "send", "sendrema",
   "dpers", "dagmail", "toemkurv", "eplus", "eminus", "fjernbehov", "kladdefjern", "findbehov", "findpriser", "hveruge",
-  "harfjern", "enpers", "findret", "envaelg", "enslet", "enmail", "enliste", "enrema", "enbyt", "enudf", "engem", "enantal"]);
+  "harfjern", "enpers", "findret", "envaelg", "enslet", "enmail", "enliste", "enbyt", "enudf", "engem", "enantal"]);
 const STYR_SIDER = [...APP_SIDER, "enret"];
 const PROFIL_TILLADT = new Set(["autoplan", "kostplanfjern", "mppstil", "mpuslet", "mptoggle", "mpfjern", "mpdag", "mpstil", "ekstrabutik", "rstep", "rvalg", "rtoggle", "rfjern",
   "gemmin", "maktiv", "mdage", "mport", "mslet", "maaben", "profilbutikfjern"]);
@@ -473,13 +473,12 @@ class MadplanCard extends HTMLElement {
         this._kald("madplan", "fjern_ret", { entity_id: plan, dag });
         break;
       case "send":
-      case "sendrema":
         // Said either way: before, a refused call only showed in the browser's console - it looked as if nothing happened
-        this._kald("madplan", "overfoer", { entity_id: plan, til: h === "send" ? "liste" : "rema" })
+        this._kald("madplan", "overfoer", { entity_id: plan, til: "liste" })
           // The plan's status says where it went ("✅ Sendt til Indkøbsliste (12 varer)") - shown once it has arrived
           .then(() => setTimeout(() => {
             const st = String(this._hass.states[plan]?.attributes?.status || "");
-            this._besked(st.startsWith("✅") ? st.slice(2) : h === "send" ? "Indkøbslisten er sendt" : "Sendt til REMA-appen");
+            this._besked(st.startsWith("✅") ? st.slice(2) : "Indkøbslisten er sendt");
           }, 400))
           .catch((e) => this._besked(`Kunne ikke sende: ${e?.message || e}`));
         break;
@@ -579,10 +578,9 @@ class MadplanCard extends HTMLElement {
         break;
       }
       case "enudf":
-      case "engem":
-      case "enrema": {
+      case "engem": {
         const r = this._enRet(a);
-        const tjeneste = { enudf: "en_ret_udfoerlig", engem: "en_ret_gem", enrema: "en_ret_rema" }[h];
+        const tjeneste = { enudf: "en_ret_udfoerlig", engem: "en_ret_gem" }[h];
         if (r) this._kald("madplan", tjeneste, { entity_id: plan, id: r.id }).catch(() => {});
         break;
       }
@@ -1384,8 +1382,7 @@ class MadplanCard extends HTMLElement {
           : ""
       }
       ${this._ekstraSektion(s)}
-      <div class="knapper">${s.attributes.har_rema ? this._knap("sendrema", "Send til REMA-appen", "mdi:cellphone-arrow-down", "fuld") : ""}
-        ${this._knap("send", "Send indkøbsliste", "mdi:send", s.attributes.har_rema ? "fuld graa" : "fuld")}</div>
+      <div class="knapper">${this._knap("send", "Send indkøbsliste", "mdi:send", "fuld")}</div>
     </div>`;
   }
 
@@ -2468,7 +2465,7 @@ class MadplanPanel extends MadplanCard {
           <input name="p_navn" autocomplete="off" enterkeyhint="done" placeholder="Ny profil, fx Datter" value="${esc(this._inputs.p_navn || "")}">
           ${vaelg("p_butik")}
           <button type="submit" class="plusknap" aria-label="Opret profil"><ha-icon icon="mdi:plus"></ha-icon></button></form>
-        <small class="phjaelp">Den nye profil får sin egen plan i den valgte butik med samme AI som jeres – men ikke jeres mail, indkøbsliste eller REMA-login (sæt dem under Indstillinger → Madplan → Konfigurer).</small>
+        <small class="phjaelp">Den nye profil får sin egen plan i den valgte butik med samme AI som jeres – men ikke jeres mail eller indkøbsliste (sæt dem under Indstillinger → Madplan → Konfigurer).</small>
       </section>`;
   }
 
@@ -2593,7 +2590,6 @@ class MadplanPanel extends MadplanCard {
           ? `<div class="kasse"><div class="overskrift"><ha-icon icon="mdi:cart-outline"></ha-icon>Skal købes<small>${valgt.koeb_ca ? "ca. " : ""}${kr(valgt.koeb_total)}</small></div>
               ${valgt.koeb.map((v) => `<div class="koebrad"><span>${esc(v.tekst.replace(/^🏷️\s*/, ""))}${v.tilbud ? ` <span class="tag">Tilbud</span>` : ""}</span><b>${esc(v.pris)}</b></div>`).join("")}
               <div class="enknapper">${a.har_indkobsliste ? this._knap("enliste", "Til listen", "mdi:playlist-plus", "lille") : ""}
-                ${a.har_rema ? this._knap("enrema", "REMA-appen", "mdi:cellphone-arrow-down", "lille") : ""}
                 ${a.har_mail ? this._knap("enmail", "Send på mail", "mdi:email-outline", "lille") : ""}</div></div>`
           : ""
       }

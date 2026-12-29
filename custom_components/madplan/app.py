@@ -44,7 +44,7 @@ STYR = frozenset({"ny_plan", "lav_kostplan", "byt_ret", "fjern_ret", "flyt_ret",
                   "egen_vare", "hver_uge", "find_priser", "lav_madpakker",
                   "ekstra_antal", "marker", "toem_kurv", "dag_kok", "dag_personer", "rester", "dag_mail",
                   "en_ret", "slet_en_ret", "en_ret_paa_listen", "en_ret_mail", "en_ret_byt", "en_ret_udfoerlig",
-                  "en_ret_personer", "en_ret_gem", "en_ret_rema"})
+                  "en_ret_personer", "en_ret_gem"})
 PROFIL_STYR = frozenset({"gem_regler", "ekstra_butikker", "auto_plan", "gem_min_ret", "slet_min_ret", "hent_min_ret"})
 MED_SVAR = frozenset({"gem_min_ret", "hent_min_ret"})
 BUTIK = vol.Schema({

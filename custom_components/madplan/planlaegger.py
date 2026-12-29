@@ -24,7 +24,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import kategori, allergener, kilder, laering, madpakke_samling, naering, rema_app, retbank, soeg
+from . import kategori, allergener, kilder, laering, madpakke_samling, naering, retbank, soeg
 from .const import (
     BUTIKKER,
     CONF_AI_ENTITY,
@@ -33,8 +33,6 @@ from .const import (
     CONF_INDKOBSLISTE,
     CONF_NOTIFY,
     CONF_PROFIL,
-    CONF_REMA_EMAIL,
-    CONF_REMA_KODE,
     CONF_SALLING_BUTIK,
     CONF_SALLING_NOEGLE,
     DAGE,
@@ -780,7 +778,7 @@ class Madplan:
         if self.entry.options.get(CONF_AUTO_LISTE) and self.entry.options.get(CONF_INDKOBSLISTE):
             # Sendes af sig selv til den valgte liste (Bring!, Google Keep, Todoist, HA's egen …)
             try:
-                await self.async_overfoer("liste")
+                await self.async_overfoer()
             except HomeAssistantError as e:
                 _LOGGER.warning("Indkøbslisten kunne ikke sendes af sig selv: %s", e)
 
@@ -1461,22 +1459,6 @@ class Madplan:
         await self._gem()
         self._en_status("✅ Gemt under Mine retter")
 
-    async def async_en_ret_rema(self, ret_id: str) -> None:
-        """Det, der mangler til retten, i REMA 1000-appen."""
-        r = self._en(ret_id)
-        o = self.entry.options
-        if not (o.get(CONF_REMA_EMAIL) and o.get(CONF_REMA_KODE)):
-            raise HomeAssistantError("REMA-appen er ikke sat op under Konfigurer")
-        if not r["koeb"]:
-            self._en_status("✅ Der er intet at købe")
-            return
-        if not self.katalog:
-            idag = dt_util.now().date()
-            await self._hent_data(idag, idag)
-        varer = [{"key": v.get("key"), "navn": v.get("navn") or re.sub(r"^🏷️\s*", "", v["tekst"]), "str": v.get("str", ""),
-                  "antal": v.get("antal", 1), "pris": v["kr"], "tilbud": v.get("tilbud")} for v in r["koeb"]]
-        self._en_status(await self._send_til_rema(varer, [{"ingredienser": r.get("_ing") or []}]))
-
     async def async_en_ret_paa_listen(self, ret_id: str) -> None:
         """Det, der mangler til én ret, på den valgte indkøbsliste."""
         ret = next((r for r in self.en_ret if r["id"] == ret_id), None)
@@ -2110,8 +2092,8 @@ class Madplan:
         self.plan["ekstra"] = [e for e in self.plan.get("ekstra", []) if e["behov"].lower() not in loest] + nye
         self._totaler()
 
-    async def async_overfoer(self, til: str = "liste") -> None:
-        """til="liste": indkøbslisten i HA og/eller som besked. til="rema": kun REMA 1000-appen."""
+    async def async_overfoer(self) -> None:
+        """Indkøbslisten i HA og/eller som besked."""
         mangler = [v for v in self.plan.get("varer", []) if not v.get("hjemme") and not v.get("kurv")]
         mangler += [e for e in self.plan.get("ekstra", []) if not e.get("hjemme") and not e.get("kurv")]
         opts = self.entry.options
@@ -2119,14 +2101,6 @@ class Madplan:
         # like nothing happened
         if not mangler:
             raise HomeAssistantError("Der er ingen varer at sende – alt er i kurven eller derhjemme")
-        if til == "rema":
-            if not (opts.get(CONF_REMA_EMAIL) and opts.get(CONF_REMA_KODE)):
-                raise HomeAssistantError("REMA-appen er ikke sat op under Konfigurer")
-            svar = await self._send_til_rema(mangler)
-            self._status(svar)
-            if svar.startswith("⚠️"):
-                raise HomeAssistantError(svar.removeprefix("⚠️ "))
-            return
         if not opts.get(CONF_INDKOBSLISTE) and not self._notify_tjenester():
             raise HomeAssistantError("Vælg en indkøbsliste under Konfigurer")
         try:
@@ -2142,92 +2116,6 @@ class Madplan:
             _LOGGER.error("Overførsel fejlede: %s", e)
             self._status(f"Fejl ved overførsel: {str(e)[:120]}")
             raise
-
-    async def _send_til_rema(self, varer: list[dict], retter: list[dict] | None = None) -> str:
-        """Til REMA 1000-appen: REMA-varer med varenummer (præcis vare), resten som tekst."""
-        if not self.katalog:
-            await self._hent_data(datetime.date.fromisoformat(self.plan["start"]), None)
-        ud = await self.hass.async_add_executor_job(self._rema_varer, varer, retter)
-        o = self.entry.options
-        try:
-            n = await rema_app.async_send(self.hass, o[CONF_REMA_EMAIL], o[CONF_REMA_KODE], ud)
-        except rema_app.RemaFejl as e:
-            _LOGGER.warning("REMA-appen: %s", e)
-            if e.kode == "login":
-                return "⚠️ REMA afviste e-mail eller kodeord – ret dem under Konfigurer"
-            return "⚠️ REMA-appen svarede ikke – prøv igen om lidt"
-        return f"✅ {n} varer lagt i REMA-appen"
-
-    def _rema_varer(self, varer: list[dict], retter: list[dict] | None = None) -> list[dict]:
-        """REMA-appen viser kun varer med varenummer rigtigt (tekst bliver "uspecificeret"). Tilbud fra avisen
-        og andre varer slås derfor op i REMA's katalog. Kører uden for event loop (vareopslag)."""
-        dato = dt_util.now().date()
-        # Det, retterne kalder varen ("Laksefileter"), er mere præcist end tilbuddets navn
-        # ("Laksefileter, rødspættefileter eller mørksejfilet").
-        brug: dict[str, str] = {}
-        for ret in (self.plan.get("retter") or []) if retter is None else retter:
-            for ing in ret.get("ingredienser", []):
-                if isinstance(ing, dict) and ing.get("vare") and ing.get("navn"):
-                    brug.setdefault(str(ing["vare"]), str(ing["navn"]))
-        ud = []
-        for v in varer:
-            vid = str(v.get("key") or v.get("vare") or "")
-            navn = str(v.get("navn") or "")
-            if not (vid.startswith("R:") and vid[2:].isdigit()) and navn and self.katalog:
-                # Præcis samme navn først (REMA's egne varer i avisen), ellers den bedste søgning.
-                rent = re.sub(r"^REMA 1000\s+", "", brug.get(vid) or navn, flags=re.I).strip().lower()
-                vid = next((f"R:{k}" for k, x in self.katalog.items()
-                            if re.sub(r"^REMA 1000\s+", "", x["navn"], flags=re.I).strip().lower() == rent), "") \
-                    or f"R:{self._rema_kampagne(rent, v, dato) or self._rema_soeg(rent, dato, _maengde(v.get('str'))) or ''}"
-            if vid.startswith("R:") and vid[2:].isdigit():
-                ud.append({"product_id": int(vid[2:]), "amount": self._rema_antal(v, self.katalog.get(vid[2:]))})
-            elif navn:
-                ud.append({"name": navn[:60], "amount": v.get("antal", 1)})
-        return ud
-
-    @staticmethod
-    def _rema_antal(v: dict, vare: dict | None) -> int:
-        """Antal af appens vare, når den har en anden størrelse end tilbuddet (2 × ½ hvidkål = 1 × hel)."""
-        antal = int(v.get("antal") or 1)
-        tilbud, rema = _maengde(v.get("str")), _maengde(str((vare or {}).get("str", "")).split(" / ")[0])
-        if not tilbud or not rema or tilbud[1] != rema[1] or not rema[0] or abs(tilbud[0] - rema[0]) < 1:
-            return antal
-        return max(1, math.ceil(antal * tilbud[0] / rema[0] - 0.15))
-
-    def _rema_kampagne(self, navn: str, v: dict, dato: datetime.date) -> str | None:
-        """Et tilbud fra avisen er en af REMA's varer med netop tilbudsprisen i dag ("Dansk kylling 29 kr" er
-        kyllingetern 250 g, chunks 350 g eller lår 800 g). Vælg blandt dem den, hvis størrelse passer bedst."""
-        if not v.get("tilbud") or not v.get("antal") or not v.get("pris"):
-            return None
-        pris = v["pris"] / v["antal"]
-        d = dato.isoformat()
-        kandidater = {
-            k: x for k, x in self.katalog.items()
-            if any(p.get("kampagne") and p.get("pris") and abs(p["pris"] - pris) < 0.6 and p["fra"] <= d <= p["til"]
-                   for p in x.get("priser", []))
-            and soeg.ligner(navn, x["navn"])  # samme pris i dag + fælles ord er sikkert nok
-        }
-        if not kandidater:
-            return None
-        maal = _maengde(v.get("str"))
-        if not maal:
-            return soeg.find_vare(kandidater, navn, dato, None)
-
-        def afstand(k: str) -> float:
-            m = _maengde(kandidater[k]["str"].split(" / ")[0])
-            return abs(m[0] - maal[0]) if m and m[1] == maal[1] else float("inf")
-
-        return min(kandidater, key=afstand)
-
-    def _rema_soeg(self, navn: str, dato: datetime.date, behov: tuple[float, str] | None) -> str | None:
-        """Bedste REMA-vare; økologisk kun når det er det, der står (ellers fx "Øko. kartofler" for "kartofler")."""
-        katalog = self.katalog
-        if "øko" not in navn:
-            katalog = {k: v for k, v in katalog.items() if "øko" not in v["navn"].lower()}
-        fundet = soeg.find_vare(katalog, navn, dato, behov) or soeg.find_vare(self.katalog, navn, dato, behov)
-        if not fundet and (h := self.hass.data.get("madplan_hjaelp")):
-            h.ikke_fundet(navn)  # lær sammen: varer søgningen ikke fandt
-        return fundet
 
     # ------------------------------------------------------------------ data
 
@@ -3711,15 +3599,6 @@ class Madplan:
         if str(self.plan.get("start", "")).startswith(m):
             uger[self.plan["start"]] = self.plan.get("sparet_tilbud") or 0  # denne uge med den nyeste udregning
         return round(sum(uger.values()))
-
-
-def _maengde(strr: Any) -> tuple[float, str] | None:
-    """'2 kg' -> (2000, 'g'), '400 g' -> (400, 'g'), '1 l' -> (1000, 'ml'): så vælges samme størrelse."""
-    m = re.match(r"\s*([\d.,]+)\s*(kg|gr|g|ltr|l|ml|stk)\b", str(strr or "").lower())
-    if not m:
-        return None
-    tal = float(m[1].replace(",", "."))
-    return {"kg": (tal * 1000, "g"), "gr": (tal, "g"), "l": (tal * 1000, "ml"), "ltr": (tal * 1000, "ml")}.get(m[2], (tal, m[2]))
 
 
 def _godt_billede(url: Any) -> bool:

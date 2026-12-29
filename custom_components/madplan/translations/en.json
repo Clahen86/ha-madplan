@@ -40,17 +40,13 @@
           "indkobsliste": "Shopping list (optional)",
           "auto_liste": "Send automatically when a new meal plan is made",
           "notify_service": "Notify service for e-mail (optional)",
-          "salling_noegle": "Salling Group API key (optional)",
-          "rema_email": "REMA account: e-mail",
-          "rema_kode": "REMA account: password"
+          "salling_noegle": "Salling Group API key (optional)"
         },
         "data_description": {
           "indkobsliste": "For example Bring!, Google Keep, Todoist or Home Assistant's own shopping list. Missing items are added in the store's order when you send the shopping list.",
           "auto_liste": "This week's items go on the list by themselves - no need to press Send.",
           "notify_service": "One or more, e.g. notify.madplan_mail and notify.mobile_app_… for both phones in the household.",
-          "salling_noegle": "Netto, føtex and Bilka only: real prices from your own store instead of estimates. Free key from developer.sallinggroup.dev – see the README.",
-          "rema_email": "Optional: send the shopping list to the REMA 1000 app. Unofficial – may stop working if REMA changes their site.",
-          "rema_kode": "The password for rema1000.dk and the REMA app. Stored in Home Assistant and only sent to REMA 1000."
+          "salling_noegle": "Netto, føtex and Bilka only: real prices from your own store instead of estimates. Free key from developer.sallinggroup.dev – see the README."
         }
       },
       "butik": {
@@ -63,9 +59,7 @@
     },
     "error": {
       "salling_fejl": "The key did not work. Check that it is correct and that the app has access to the Stores, Products EAN and Recommendations APIs.",
-      "ingen_butikker": "No stores were found near your home location.",
-      "rema_login": "REMA rejected the e-mail or password.",
-      "rema_forbindelse": "REMA's login didn't answer as expected – try again later."
+      "ingen_butikker": "No stores were found near your home location."
     }
   },
   "services": {
@@ -136,10 +130,6 @@
         "entity_id": {
           "name": "Meal plan",
           "description": "The meal plan to act on. Can be left out if there is only one store."
-        },
-        "til": {
-          "name": "To",
-          "description": "liste: the shopping list and/or a message. rema: the REMA 1000 app."
         }
       }
     },
@@ -670,20 +660,6 @@
     "en_ret_gem": {
       "name": "Save one dish as my dish",
       "description": "Saves the dish under My dishes.",
-      "fields": {
-        "entity_id": {
-          "name": "Meal plan",
-          "description": "The meal plan to act on. Can be left out if there is only one store."
-        },
-        "id": {
-          "name": "Id",
-          "description": "The dish's id."
-        }
-      }
-    },
-    "en_ret_rema": {
-      "name": "One dish to the REMA app",
-      "description": "Adds what is missing for the dish to the REMA 1000 app.",
       "fields": {
         "entity_id": {
           "name": "Meal plan",

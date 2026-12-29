@@ -28,8 +28,6 @@ from .const import (
     CONF_INDKOBSLISTE,
     CONF_NOTIFY,
     CONF_PROFIL,
-    CONF_REMA_EMAIL,
-    CONF_REMA_KODE,
     CONF_SALLING_NOEGLE,
     DOMAIN,
 )
@@ -199,7 +197,7 @@ async def async_tilfoej_profilbutik(
     kilde = next((e for e in entries if e.data.get(CONF_BUTIK) == butik), standard)
     options = {
         k: v for k, v in kilde.options.items()
-        if k not in (CONF_NOTIFY, CONF_INDKOBSLISTE, CONF_REMA_EMAIL, CONF_REMA_KODE)
+        if k not in (CONF_NOTIFY, CONF_INDKOBSLISTE)
     }
     if fra_link:
         # En anden profils lokale Salling-butik skal ikke vises i linket.
@@ -295,7 +293,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await _madplaner(call)[0].async_flyt_ret(call.data["dag"], call.data["til"])
 
     async def overfoer(call: ServiceCall) -> None:
-        await _madplaner(call)[0].async_overfoer(call.data.get("til", "liste"))
+        await _madplaner(call)[0].async_overfoer()
 
     async def tilfoej_behov(call: ServiceCall) -> None:
         m = _madplaner(call)[0]
@@ -353,9 +351,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def en_ret_gem(call: ServiceCall) -> None:
         await _madplaner(call)[0].async_en_ret_gem(call.data["id"])
-
-    async def en_ret_rema(call: ServiceCall) -> None:
-        await _madplaner(call)[0].async_en_ret_rema(call.data["id"])
 
     async def marker(call: ServiceCall) -> None:
         d = call.data
@@ -498,7 +493,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, "flyt_ret", flyt_ret, schema=FLYT_SKEMA)
     hass.services.async_register(DOMAIN, "udfoerlig_opskrift", udfoerlig, schema=DAG_SKEMA)
     hass.services.async_register(
-        DOMAIN, "overfoer", overfoer, schema=SKEMA.extend({vol.Optional("til", default="liste"): vol.In(["liste", "rema"])})
+        DOMAIN, "overfoer", overfoer, schema=SKEMA.extend({vol.Optional("til", default="liste"): vol.In(["liste"])})
     )
     hass.services.async_register(DOMAIN, "tilfoej_behov", tilfoej_behov, schema=NYE_BEHOV_SKEMA)
     hass.services.async_register(DOMAIN, "lav_kostplan", lav_kostplan, schema=SKEMA)
@@ -513,7 +508,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, "en_ret_udfoerlig", en_ret_udfoerlig, schema=EN_RET_ID_SKEMA)
     hass.services.async_register(DOMAIN, "en_ret_personer", en_ret_personer, schema=EN_RET_PERSONER_SKEMA)
     hass.services.async_register(DOMAIN, "en_ret_gem", en_ret_gem, schema=EN_RET_ID_SKEMA)
-    hass.services.async_register(DOMAIN, "en_ret_rema", en_ret_rema, schema=EN_RET_ID_SKEMA)
     hass.services.async_register(DOMAIN, "dag_mail", dag_mail, schema=DAG_SKEMA)
     hass.services.async_register(DOMAIN, "dag_personer", dag_personer, schema=DAG_PERSONER_SKEMA)
     hass.services.async_register(DOMAIN, "dag_kok", dag_kok, schema=DAG_KOK_SKEMA)
@@ -577,6 +571,11 @@ async def _registrer_kort(hass: HomeAssistant) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: MadplanConfigEntry) -> bool:
     """Sæt Madplan op fra en config entry."""
+    if gamle := [k for k in ("rema_email", "rema_kode") if k in entry.options]:
+        # REMA-appen er fjernet: slet det gemte REMA-login (også kodeordet).
+        hass.config_entries.async_update_entry(
+            entry, options={k: v for k, v in entry.options.items() if k not in gamle}
+        )
     madplan = Madplan(hass, entry)
     await madplan.async_indlaes()
     entry.runtime_data = madplan
